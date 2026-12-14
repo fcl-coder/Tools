@@ -25,7 +25,7 @@ interface GitToolWindowProps {
   onJumpToSource: (fullPath: string) => void;
   onShowFileHistory: (fullPath: string) => void;
   onRepoMutated: () => void;
-  onNotify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
 }
 
 export const GitToolWindow: React.FC<GitToolWindowProps> = ({

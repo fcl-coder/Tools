@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import {
   buildWorkspaceIndex,
@@ -35,13 +36,87 @@ if (!gotLock) {
   });
 }
 
+// Set AppUserModelID so Windows taskbar uses our custom icon cleanly
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.liteideagit.app');
+}
+
+interface WindowState {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  isMaximized?: boolean;
+}
+
+function getWindowStatePath() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowState(): WindowState {
+  const fallback: WindowState = { width: 1440, height: 900 };
+  try {
+    const raw = fsSync.readFileSync(getWindowStatePath(), 'utf8');
+    const parsed = JSON.parse(raw) as WindowState;
+    if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+      // Ensure saved position is still visible on at least one display
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        const visible = screen.getAllDisplays().some((d) => {
+          const b = d.workArea;
+          return (
+            parsed.x! >= b.x - 100 &&
+            parsed.x! < b.x + b.width - 100 &&
+            parsed.y! >= b.y - 50 &&
+            parsed.y! < b.y + b.height - 50
+          );
+        });
+        if (!visible) {
+          delete parsed.x;
+          delete parsed.y;
+        }
+      }
+      return parsed;
+    }
+  } catch {
+    // ignore missing/corrupt state file
+  }
+  return fallback;
+}
+
+function saveWindowState(win: BrowserWindow) {
+  if (win.isDestroyed()) return;
+  const isMaximized = win.isMaximized();
+  const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
+  const state: WindowState = {
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    isMaximized,
+  };
+  try {
+    fsSync.writeFileSync(getWindowStatePath(), JSON.stringify(state), 'utf8');
+  } catch {
+    // ignore
+  }
+}
+
 function createWindow() {
+  const iconPath = path.join(
+    __dirname,
+    process.platform === 'win32' ? '../build/icon.ico' : '../build/icon.png'
+  );
+  const winState = loadWindowState();
+
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: winState.width,
+    height: winState.height,
+    x: winState.x,
+    y: winState.y,
     minWidth: 960,
     minHeight: 620,
     title: 'LiteIDEA Git',
+    icon: iconPath,
     backgroundColor: '#F7F8FA',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -49,6 +124,14 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
     },
+  });
+
+  if (winState.isMaximized) {
+    mainWindow.maximize();
+  }
+
+  mainWindow.on('close', () => {
+    if (mainWindow) saveWindowState(mainWindow);
   });
 
   // Hide default menu bar for clean IntelliJ-like toolbar look (still accessible via Alt or DevTools shortcut)
@@ -93,6 +176,11 @@ function registerIpc() {
   ipcMain.handle('office:readPreview', (_e, filePath: string) => readOfficePreview(filePath));
   ipcMain.handle('shell:openPath', (_e, filePath: string) => {
     shell.openPath(filePath);
+  });
+  ipcMain.handle('shell:openExternal', (_e, url: string) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
   });
   ipcMain.handle('fs:writeFile', (_e, filePath: string, content: string) =>
     writeFileContent(filePath, content)
@@ -216,7 +304,7 @@ function registerIpc() {
   );
   ipcMain.handle(
     'fs:searchInFiles',
-    (_e, searchRoot: string, query: string, options?: { caseSensitive?: boolean; maxResults?: number }) =>
+    (_e, searchRoot: string, query: string, options?: { caseSensitive?: boolean; maxResults?: number; fileMask?: string }) =>
       searchContentInFiles(searchRoot, query, options)
   );
 
@@ -262,6 +350,9 @@ function registerIpc() {
   ipcMain.handle('git:push', (_e, repoPath: string) => git.pushRepo(repoPath));
   ipcMain.handle('git:updateBranch', (_e, repoPath: string, branch) => git.updateBranch(repoPath, branch));
   ipcMain.handle('git:pushBranch', (_e, repoPath: string, branch) => git.pushBranch(repoPath, branch));
+  ipcMain.handle('git:getCreateMrUrl', (_e, repoPath: string, branchName?: string) =>
+    git.getCreateMrUrl(repoPath, branchName)
+  );
 
   ipcMain.handle('git:getStashes', (_e, repoPath: string) => git.getStashes(repoPath));
   ipcMain.handle('git:stashPush', (_e, repoPath: string, message?: string, includeUntracked?: boolean) =>

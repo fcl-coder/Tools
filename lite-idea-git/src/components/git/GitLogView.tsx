@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  ExternalLink,
   FileCode2,
   Folder,
   FolderOpen,
@@ -39,7 +40,7 @@ interface GitLogViewProps {
   externalPathFilter?: { path: string; nonce: number } | null;
   onOpenDiff: (title: string, diffText: string) => void;
   onRepoMutated: () => void;
-  onNotify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
   onLogTitleChange?: (title: string) => void;
 }
 
@@ -355,10 +356,27 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
       onNotify(`正在推送分支 ${branch.fullName}...`, 'info');
       const res = await window.api.gitPushBranch(repoPath, branch);
       if (res.ok) {
-        onNotify(`推送分支 ${branch.fullName} 成功`, 'success');
+        if (res.mrUrl) {
+          const url = res.mrUrl;
+          onNotify(`推送分支 ${branch.fullName} 成功`, 'success', {
+            label: '打开创建 MR / PR',
+            onClick: () => window.api.openExternalUrl(url),
+          });
+        } else {
+          onNotify(`推送分支 ${branch.fullName} 成功`, 'success');
+        }
         onRepoMutated();
       } else {
         onNotify(`推送失败: ${res.error}`, 'error');
+      }
+      return;
+    }
+    if (action === 'create-mr') {
+      const url = await window.api.gitGetCreateMrUrl(repoPath, branch.name);
+      if (url) {
+        await window.api.openExternalUrl(url);
+      } else {
+        onNotify('未找到 origin 远端仓库地址', 'error');
       }
       return;
     }
@@ -1173,13 +1191,22 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
             {ctxMenu.branch.isRemote ? 'Pull into Current' : 'Update (Pull)'}
           </button>
           {!ctxMenu.branch.isRemote && (
-            <button
-              className="context-menu-item"
-              onClick={() => handleBranchAction('push', ctxMenu.branch)}
-            >
-              <ArrowUpFromLine size={13} color="#067d17" />
-              Push...
-            </button>
+            <>
+              <button
+                className="context-menu-item"
+                onClick={() => handleBranchAction('push', ctxMenu.branch)}
+              >
+                <ArrowUpFromLine size={13} color="#067d17" />
+                Push...
+              </button>
+              <button
+                className="context-menu-item"
+                onClick={() => handleBranchAction('create-mr', ctxMenu.branch)}
+              >
+                <ExternalLink size={13} color="#3574f0" />
+                创建合并请求 (Create MR)
+              </button>
+            </>
           )}
           <button
             className="context-menu-item"

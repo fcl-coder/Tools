@@ -114,6 +114,7 @@ export interface ElectronAPI {
   readFile: (filePath: string) => Promise<FileReadResult>;
   readOfficePreview: (filePath: string) => Promise<OfficePreviewResult>;
   openWithSystem: (filePath: string) => Promise<void>;
+  openExternalUrl: (url: string) => Promise<void>;
   writeFile: (filePath: string, content: string) => Promise<{ ok: boolean; error?: string }>;
   createFile: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
   createDir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
@@ -127,7 +128,7 @@ export interface ElectronAPI {
   searchInFiles: (
     searchRoot: string,
     query: string,
-    options?: { caseSensitive?: boolean; maxResults?: number }
+    options?: { caseSensitive?: boolean; maxResults?: number; fileMask?: string }
   ) => Promise<{ matches: ContentSearchMatch[]; truncated: boolean }>;
 
   gitGetCurrentUser: (repoPath: string) => Promise<{ name: string; email: string }>;
@@ -153,9 +154,10 @@ export interface ElectronAPI {
   gitFetch: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
   gitBackgroundFetch: (repoPath: string) => Promise<{ fetched: boolean; changed: boolean }>;
   gitPull: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
-  gitPush: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
+  gitPush: (repoPath: string) => Promise<{ ok: boolean; mrUrl?: string; error?: string }>;
   gitUpdateBranch: (repoPath: string, branch: GitBranch) => Promise<{ ok: boolean; error?: string }>;
-  gitPushBranch: (repoPath: string, branch: GitBranch) => Promise<{ ok: boolean; error?: string }>;
+  gitPushBranch: (repoPath: string, branch: GitBranch) => Promise<{ ok: boolean; mrUrl?: string; error?: string }>;
+  gitGetCreateMrUrl: (repoPath: string, branchName?: string) => Promise<string | null>;
 
   gitGetStashes: (repoPath: string) => Promise<GitStash[]>;
   gitStashPush: (repoPath: string, message?: string, includeUntracked?: boolean) => Promise<{ ok: boolean; error?: string }>;

@@ -17,16 +17,50 @@ import { DiffViewer } from './components/DiffViewer';
 import { FindInFilesModal } from './components/FindInFilesModal';
 import { GitTabId, GitToolWindow } from './components/git/GitToolWindow';
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface Toast {
   id: number;
   message: string;
   type: 'info' | 'success' | 'error';
+  action?: ToastAction;
 }
 
 const LAST_WORKSPACE_KEY = 'lite-idea-git:lastWorkspace';
 const HIDDEN_PATHS_PREFIX = 'lite-idea-git:hidden:';
 const ORDER_PREFIX = 'lite-idea-git:order:';
+const SESSION_PREFIX = 'lite-idea-git:session:';
 const THEME_KEY = 'lite-idea-git:theme';
+
+interface WorkspaceSession {
+  activeRepoPath: string | null;
+  gitTab: GitTabId;
+  gitMaximized: boolean;
+  sidebarWidth: number;
+  gitHeight: number;
+  openFilePaths: string[];
+  activeFilePath: string | null;
+}
+
+function loadSession(root: string): Partial<WorkspaceSession> {
+  try {
+    const raw = localStorage.getItem(SESSION_PREFIX + root.toLowerCase());
+    return raw ? (JSON.parse(raw) as Partial<WorkspaceSession>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSession(root: string, session: WorkspaceSession) {
+  try {
+    localStorage.setItem(SESSION_PREFIX + root.toLowerCase(), JSON.stringify(session));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function loadOrderList(root: string): string[] {
   try {
@@ -93,35 +127,96 @@ export const App: React.FC = () => {
   const [sidebarWidth, setSidebarWidth] = useState(265);
   const [gitHeight, setGitHeight] = useState(370);
   const [busyAction, setBusyAction] = useState(false);
+  const sessionRestoredRootRef = useRef<string | null>(null);
 
   // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(1);
 
-  const notify = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
-    const id = toastSeq.current++;
-    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  }, []);
+  const notify = useCallback(
+    (message: string, type: 'info' | 'success' | 'error' = 'info', action?: ToastAction) => {
+      const id = toastSeq.current++;
+      setToasts((prev) => [...prev.slice(-3), { id, message, type, action }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, action ? 9000 : 3400);
+    },
+    []
+  );
 
   const loadWorkspace = useCallback(
-    async (folderPath: string) => {
+    async (folderPath: string, restoreSession = false) => {
       try {
         const info = await window.api.getWorkspaceInfo(folderPath);
         const hidden = loadHiddenSet(info.rootPath);
         const order = loadOrderList(info.rootPath);
+        const savedSession = restoreSession ? loadSession(info.rootPath) : {};
+
         setRootPath(info.rootPath);
         setHiddenPaths(hidden);
         setCustomOrder(order);
         setRepos(info.repos);
         localStorage.setItem(LAST_WORKSPACE_KEY, info.rootPath);
+
         const visRepos = info.repos.filter((r) => !hidden.has(r.path.toLowerCase()));
         setActiveRepoPath((prev) => {
+          if (restoreSession && savedSession.activeRepoPath && visRepos.some((r) => r.path === savedSession.activeRepoPath)) {
+            return savedSession.activeRepoPath;
+          }
           if (prev && visRepos.some((r) => r.path === prev)) return prev;
           return visRepos[0]?.path || null;
         });
+
+        if (restoreSession) {
+          if (savedSession.gitTab) setGitTab(savedSession.gitTab);
+          if (typeof savedSession.gitMaximized === 'boolean') setGitMaximized(savedSession.gitMaximized);
+          if (typeof savedSession.sidebarWidth === 'number') setSidebarWidth(savedSession.sidebarWidth);
+          if (typeof savedSession.gitHeight === 'number') setGitHeight(savedSession.gitHeight);
+
+          // Restore open editor tabs
+          if (Array.isArray(savedSession.openFilePaths) && savedSession.openFilePaths.length > 0) {
+            const restoredTabs: OpenTab[] = [];
+            for (const fp of savedSession.openFilePaths.slice(0, 20)) {
+              if (OFFICE_EXT_RE.test(fp)) {
+                restoredTabs.push({
+                  path: fp,
+                  content: '',
+                  savedContent: '',
+                  isBinary: true,
+                  tooLarge: false,
+                  size: 0,
+                  lineEnding: 'LF',
+                });
+              } else {
+                try {
+                  const res = await window.api.readFile(fp);
+                  restoredTabs.push({
+                    path: res.path,
+                    content: res.content,
+                    savedContent: res.content,
+                    isBinary: res.isBinary,
+                    tooLarge: res.tooLarge,
+                    size: res.size,
+                    lineEnding: res.lineEnding,
+                  });
+                } catch {
+                  // skip files that no longer exist
+                }
+              }
+            }
+            setTabs(restoredTabs);
+            if (
+              savedSession.activeFilePath &&
+              restoredTabs.some((t) => t.path === savedSession.activeFilePath)
+            ) {
+              setActiveFilePath(savedSession.activeFilePath);
+            } else {
+              setActiveFilePath(restoredTabs[0]?.path || null);
+            }
+          }
+          sessionRestoredRootRef.current = info.rootPath;
+        }
+
         setGitRefreshToken((n) => n + 1);
       } catch (err: any) {
         notify(`打开工作区失败: ${err?.message || String(err)}`, 'error');
@@ -133,9 +228,23 @@ export const App: React.FC = () => {
   useEffect(() => {
     const saved = localStorage.getItem(LAST_WORKSPACE_KEY);
     if (saved) {
-      loadWorkspace(saved);
+      loadWorkspace(saved, true);
     }
   }, [loadWorkspace]);
+
+  // Persist workspace session state whenever tabs / active repo / panel layout changes
+  useEffect(() => {
+    if (!rootPath || sessionRestoredRootRef.current !== rootPath) return;
+    saveSession(rootPath, {
+      activeRepoPath,
+      gitTab,
+      gitMaximized,
+      sidebarWidth,
+      gitHeight,
+      openFilePaths: tabs.map((t) => t.path),
+      activeFilePath,
+    });
+  }, [rootPath, activeRepoPath, gitTab, gitMaximized, sidebarWidth, gitHeight, tabs, activeFilePath]);
 
   // Global keyboard shortcuts (Ctrl+Shift+C copy path, Ctrl+W close active tab)
   useEffect(() => {
@@ -216,7 +325,7 @@ export const App: React.FC = () => {
     setTabs([]);
     setActiveFilePath(null);
     setDiffModal(null);
-    await loadWorkspace(selected);
+    await loadWorkspace(selected, true);
     notify(`已打开工作区: ${selected}`, 'success');
   };
 
@@ -377,7 +486,15 @@ export const App: React.FC = () => {
           : await window.api.gitPush(activeRepoPath);
 
       if (res.ok) {
-        notify(`Git ${kind.toUpperCase()} 成功`, 'success');
+        const mrUrl = kind === 'push' ? (res as { ok: boolean; mrUrl?: string }).mrUrl : undefined;
+        if (mrUrl) {
+          notify('Git PUSH 成功', 'success', {
+            label: '打开创建 MR / PR',
+            onClick: () => window.api.openExternalUrl(mrUrl),
+          });
+        } else {
+          notify(`Git ${kind.toUpperCase()} 成功`, 'success');
+        }
         await handleRefreshAll();
       } else {
         notify(`Git ${kind.toUpperCase()} 失败: ${res.error}`, 'error');
@@ -702,7 +819,21 @@ export const App: React.FC = () => {
       <div className="toast-container">
         {toasts.map((t) => (
           <div key={t.id} className={`toast-item ${t.type}`}>
-            {t.message}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span>{t.message}</span>
+              {t.action && (
+                <button
+                  className="toolbar-btn primary"
+                  style={{ height: 22, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
+                  onClick={() => {
+                    t.action?.onClick();
+                    setToasts((prev) => prev.filter((x) => x.id !== t.id));
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>

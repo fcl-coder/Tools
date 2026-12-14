@@ -34,7 +34,7 @@ interface GitLocalChangesViewProps {
   onJumpToSource: (fullPath: string) => void;
   onShowFileHistory: (fullPath: string) => void;
   onRepoMutated: () => void;
-  onNotify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
   onChangeCount?: (count: number) => void;
 }
 
@@ -299,7 +299,15 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
       if (andPush) {
         const pushRes = await window.api.gitPush(repoPath);
         if (pushRes.ok) {
-          onNotify('推送成功', 'success');
+          if (pushRes.mrUrl) {
+            const url = pushRes.mrUrl;
+            onNotify('推送成功', 'success', {
+              label: '打开创建 MR / PR',
+              onClick: () => window.api.openExternalUrl(url),
+            });
+          } else {
+            onNotify('推送成功', 'success');
+          }
         } else {
           onNotify(`推送失败: ${pushRes.error}`, 'error');
         }

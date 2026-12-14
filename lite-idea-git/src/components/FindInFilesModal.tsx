@@ -11,6 +11,17 @@ interface FindInFilesModalProps {
   onJumpToMatch: (filePath: string, line: number) => void;
 }
 
+const FILE_MASK_PRESETS = [
+  { label: '全部', value: '' },
+  { label: 'Java', value: '*.java' },
+  { label: 'XML', value: '*.xml' },
+  { label: 'Java+XML', value: '*.java, *.xml' },
+  { label: 'Vue/TS/JS', value: '*.vue, *.ts, *.tsx, *.js' },
+  { label: 'Python', value: '*.py' },
+  { label: 'SQL', value: '*.sql' },
+  { label: 'MD', value: '*.md' },
+];
+
 export const FindInFilesModal: React.FC<FindInFilesModalProps> = ({
   open,
   rootPath,
@@ -20,6 +31,7 @@ export const FindInFilesModal: React.FC<FindInFilesModalProps> = ({
   onJumpToMatch,
 }) => {
   const [query, setQuery] = useState('');
+  const [fileMask, setFileMask] = useState('');
   const [scope, setScope] = useState<'repo' | 'workspace'>(activeRepoPath ? 'repo' : 'workspace');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [matches, setMatches] = useState<ContentSearchMatch[]>([]);
@@ -59,6 +71,7 @@ export const FindInFilesModal: React.FC<FindInFilesModalProps> = ({
         const res = await window.api.searchInFiles(searchRoot, query, {
           caseSensitive,
           maxResults: 200,
+          fileMask: fileMask.trim() || undefined,
         });
         if (!cancelled) {
           setMatches(res.matches);
@@ -73,7 +86,7 @@ export const FindInFilesModal: React.FC<FindInFilesModalProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, query, scope, caseSensitive, activeRepoPath, rootPath]);
+  }, [open, query, fileMask, scope, caseSensitive, activeRepoPath, rootPath]);
 
   if (!open) return null;
 
@@ -151,47 +164,92 @@ export const FindInFilesModal: React.FC<FindInFilesModalProps> = ({
             padding: '8px 12px',
             borderBottom: '1px solid var(--border-light)',
             display: 'flex',
-            alignItems: 'center',
-            gap: 8,
+            flexDirection: 'column',
+            gap: 6,
             background: 'var(--bg-subtle)',
           }}
         >
-          <input
-            ref={inputRef}
-            className="idea-input"
-            style={{ flex: 1, height: 29, fontSize: 13 }}
-            placeholder="输入要搜索的代码关键词（至少 2 个字符）..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              ref={inputRef}
+              className="idea-input"
+              style={{ flex: 1, height: 29, fontSize: 13 }}
+              placeholder="输入要搜索的代码关键词（至少 2 个字符）..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
 
-          <button
-            className={`toolbar-btn ${caseSensitive ? 'active' : 'outlined'}`}
-            style={{ height: 29, fontWeight: 600 }}
-            onClick={() => setCaseSensitive((c) => !c)}
-            title="区分大小写"
-          >
-            Aa
-          </button>
+            <button
+              className={`toolbar-btn ${caseSensitive ? 'active' : 'outlined'}`}
+              style={{ height: 29, fontWeight: 600 }}
+              onClick={() => setCaseSensitive((c) => !c)}
+              title="区分大小写"
+            >
+              Aa
+            </button>
 
-          {activeRepoPath && (
-            <div style={{ display: 'inline-flex', border: '1px solid var(--border-color)', borderRadius: 4, overflow: 'hidden' }}>
-              <button
-                className={`toolbar-btn ${scope === 'repo' ? 'active' : ''}`}
-                style={{ height: 27, borderRadius: 0, border: 'none' }}
-                onClick={() => setScope('repo')}
-              >
-                当前仓库 ({activeRepoName || 'Repo'})
-              </button>
-              <button
-                className={`toolbar-btn ${scope === 'workspace' ? 'active' : ''}`}
-                style={{ height: 27, borderRadius: 0, border: 'none', borderLeft: '1px solid var(--border-color)' }}
-                onClick={() => setScope('workspace')}
-              >
-                整个工作区
-              </button>
+            {activeRepoPath && (
+              <div style={{ display: 'inline-flex', border: '1px solid var(--border-color)', borderRadius: 4, overflow: 'hidden' }}>
+                <button
+                  className={`toolbar-btn ${scope === 'repo' ? 'active' : ''}`}
+                  style={{ height: 27, borderRadius: 0, border: 'none' }}
+                  onClick={() => setScope('repo')}
+                >
+                  当前仓库 ({activeRepoName || 'Repo'})
+                </button>
+                <button
+                  className={`toolbar-btn ${scope === 'workspace' ? 'active' : ''}`}
+                  style={{ height: 27, borderRadius: 0, border: 'none', borderLeft: '1px solid var(--border-color)' }}
+                  onClick={() => setScope('workspace')}
+                >
+                  整个工作区
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* File Type Mask Row */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+              文件类型:
+            </span>
+            <div style={{ position: 'relative', width: 210 }}>
+              <input
+                className="idea-input"
+                style={{ height: 24, fontSize: 12, paddingRight: fileMask ? 22 : 8 }}
+                placeholder="自定义如 java, xml 或 *.vue"
+                value={fileMask}
+                onChange={(e) => setFileMask(e.target.value)}
+              />
+              {fileMask && (
+                <button
+                  onClick={() => setFileMask('')}
+                  title="清空文件类型过滤"
+                  style={{
+                    position: 'absolute',
+                    right: 5,
+                    top: 5,
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
-          )}
+            {FILE_MASK_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                className={`toolbar-btn ${fileMask.trim() === p.value ? 'active' : 'outlined'}`}
+                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+                onClick={() => setFileMask(p.value)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Status line */}

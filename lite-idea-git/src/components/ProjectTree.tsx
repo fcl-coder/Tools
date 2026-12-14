@@ -3,6 +3,7 @@ import {
   ArrowUpToLine,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
   ClipboardPaste,
   Copy,
   Crosshair,
@@ -125,6 +126,19 @@ function renderHighlightedName(name: string, query: string): React.ReactNode {
   );
 }
 
+const EXPANDED_DIRS_PREFIX = 'lite-idea-git:expanded:';
+
+function loadExpandedDirs(root: string): string[] {
+  try {
+    const raw = localStorage.getItem(EXPANDED_DIRS_PREFIX + root.toLowerCase());
+    if (!raw) return [root];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) && arr.length > 0 ? arr : [root];
+  } catch {
+    return [root];
+  }
+}
+
 export const ProjectTree: React.FC<ProjectTreeProps> = ({
   rootPath,
   repos,
@@ -184,9 +198,24 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
       setSearchQuery('');
       return;
     }
-    setExpanded(new Set([rootPath]));
-    loadDir(rootPath);
+    const savedExpanded = loadExpandedDirs(rootPath);
+    const initialSet = new Set<string>([rootPath, ...savedExpanded]);
+    setExpanded(initialSet);
+    // Load root and previously expanded directories so the tree opens in the exact previous state
+    Promise.all(Array.from(initialSet).slice(0, 40).map((d) => loadDir(d)));
   }, [rootPath, loadDir]);
+
+  useEffect(() => {
+    if (!rootPath || expanded.size === 0) return;
+    try {
+      localStorage.setItem(
+        EXPANDED_DIRS_PREFIX + rootPath.toLowerCase(),
+        JSON.stringify(Array.from(expanded).slice(0, 60))
+      );
+    } catch {
+      // ignore
+    }
+  }, [rootPath, expanded]);
 
   useEffect(() => {
     if (!rootPath || !searchQuery.trim()) {
@@ -700,6 +729,18 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
               }}
             >
               <Crosshair size={13} />
+            </button>
+          )}
+          {rootPath && (
+            <button
+              className="toolbar-btn"
+              style={{ height: 22, padding: '0 4px' }}
+              title="全部折叠 (Collapse All)"
+              onClick={() => {
+                setExpanded(new Set([rootPath]));
+              }}
+            >
+              <ChevronsDownUp size={13} />
             </button>
           )}
           <button

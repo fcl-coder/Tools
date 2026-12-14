@@ -669,9 +669,58 @@ export async function pullRepo(repoPath: string) {
   return res.exitCode === 0 ? { ok: true } : { ok: false, error: res.stderr || res.stdout };
 }
 
+function extractMrUrlFromOutput(output: string): string | undefined {
+  const match = output.match(/https?:\/\/[^\s]+(?:merge_requests\/new|pull\/new|compare\/)[^\s]*/i);
+  return match ? match[0].replace(/[.,;)>]+$/, '') : undefined;
+}
+
+function remoteUrlToWebBase(remoteUrl: string): string | null {
+  const trimmed = remoteUrl.trim();
+  if (!trimmed) return null;
+  // https://host/group/repo.git or http://ip:port/group/repo.git
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/\.git$/i, '').replace(/\/+$/, '');
+  }
+  // git@host:group/repo.git
+  const sshMatch = trimmed.match(/^git@([^:]+):(.+?)(?:\.git)?$/i);
+  if (sshMatch) {
+    return `https://${sshMatch[1]}/${sshMatch[2].replace(/\/+$/, '')}`;
+  }
+  // ssh://git@host:port/group/repo.git
+  const sshUrlMatch = trimmed.match(/^ssh:\/\/(?:[^@]+@)?([^/]+)\/(.+?)(?:\.git)?$/i);
+  if (sshUrlMatch) {
+    return `http://${sshUrlMatch[1]}/${sshUrlMatch[2].replace(/\/+$/, '')}`;
+  }
+  return null;
+}
+
+export async function getCreateMrUrl(repoPath: string, branchName?: string): Promise<string | null> {
+  let br = branchName;
+  if (!br) {
+    const cur = await runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], { logToConsole: false });
+    br = cur.stdout.trim();
+  }
+  const originRes = await runGit(repoPath, ['remote', 'get-url', 'origin'], { logToConsole: false });
+  const base = remoteUrlToWebBase(originRes.stdout);
+  if (!base) return null;
+
+  if (/github\.com/i.test(base)) {
+    return br ? `${base}/compare/${encodeURIComponent(br)}?expand=1` : `${base}/pulls`;
+  }
+  // Default: GitLab (including self-hosted http://192.168.x.x:8089/...)
+  if (br) {
+    return `${base}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(br)}`;
+  }
+  return `${base}/-/merge_requests/new`;
+}
+
 export async function pushRepo(repoPath: string) {
   const res = await runGit(repoPath, ['push']);
-  return res.exitCode === 0 ? { ok: true } : { ok: false, error: res.stderr || res.stdout };
+  if (res.exitCode !== 0) {
+    return { ok: false, error: res.stderr || res.stdout };
+  }
+  const mrUrl = extractMrUrlFromOutput(`${res.stdout}\n${res.stderr}`) || (await getCreateMrUrl(repoPath)) || undefined;
+  return { ok: true, mrUrl };
 }
 
 export async function updateBranch(
@@ -712,7 +761,14 @@ export async function pushBranch(
     ? ['push', remote, `${branch.name}:${branch.name}`]
     : ['push', '-u', remote, branch.name];
   const res = await runGit(repoPath, args);
-  return res.exitCode === 0 ? { ok: true } : { ok: false, error: res.stderr || res.stdout };
+  if (res.exitCode !== 0) {
+    return { ok: false, error: res.stderr || res.stdout };
+  }
+  const mrUrl =
+    extractMrUrlFromOutput(`${res.stdout}\n${res.stderr}`) ||
+    (await getCreateMrUrl(repoPath, branch.name)) ||
+    undefined;
+  return { ok: true, mrUrl };
 }
 
 export async function getStashes(repoPath: string): Promise<GitStash[]> {

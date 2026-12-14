@@ -23,6 +23,8 @@ import { OfficePreview } from './OfficePreview';
 import { MarkdownPreview } from './MarkdownPreview';
 
 export const OFFICE_EXT_RE = /\.(docx|doc|xlsx|xls|xlsm|pptx|ppt)$/i;
+const MD_MODE_KEY = 'lite-idea-git:mdMode';
+const MD_SPLIT_KEY = 'lite-idea-git:mdSplitPct';
 
 export interface OpenTab {
   path: string;
@@ -106,10 +108,43 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const activeTab = tabs.find((t) => t.path === activePath) || null;
   const isMarkdown = activeTab ? /\.(md|markdown)$/i.test(activeTab.path) : false;
   const isOffice = activeTab ? OFFICE_EXT_RE.test(activeTab.path) : false;
-  const [mdMode, setMdMode] = useState<'split' | 'preview' | 'edit'>('split');
+  const [mdMode, setMdMode] = useState<'split' | 'preview' | 'edit'>(() => {
+    const saved = localStorage.getItem(MD_MODE_KEY);
+    return saved === 'edit' || saved === 'preview' ? saved : 'split';
+  });
+  const [mdSplitPct, setMdSplitPct] = useState(() => {
+    const saved = Number(localStorage.getItem(MD_SPLIT_KEY));
+    return saved >= 20 && saved <= 80 ? saved : 50;
+  });
+
+  useEffect(() => {
+    localStorage.setItem(MD_MODE_KEY, mdMode);
+  }, [mdMode]);
+
+  useEffect(() => {
+    localStorage.setItem(MD_SPLIT_KEY, String(Math.round(mdSplitPct)));
+  }, [mdSplitPct]);
 
   const [reloadNonce, setReloadNonce] = useState(0);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const cmHostRef = useRef<HTMLDivElement | null>(null);
+
+  const startMdSplitResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setMdSplitPct(Math.max(20, Math.min(80, pct)));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChangeContent);
   const onSaveRef = useRef(onSaveFile);
@@ -304,7 +339,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
         </div>
       </div>
 
-      <div className="editor-content-wrap">
+      <div ref={splitContainerRef} className="editor-content-wrap">
         {isOffice ? (
           <OfficePreview filePath={activeTab.path} />
         ) : activeTab.tooLarge ? (
@@ -317,9 +352,18 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           </div>
         ) : (
           <>
-            {showEditor && <div ref={cmHostRef} className="cm-container" />}
+            {showEditor && (
+              <div
+                ref={cmHostRef}
+                className="cm-container"
+                style={showPreview ? { flex: 'none', width: `${mdSplitPct}%` } : undefined}
+              />
+            )}
+            {showEditor && showPreview && (
+              <div className="resizer-v" onMouseDown={startMdSplitResize} title="拖动调整编辑区与预览区比例" />
+            )}
             {showPreview && (
-              <MarkdownPreview content={activeTab.content} hasLeftBorder={Boolean(showEditor)} />
+              <MarkdownPreview content={activeTab.content} hasLeftBorder={false} />
             )}
           </>
         )}

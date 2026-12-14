@@ -8,6 +8,7 @@ const api: ElectronAPI = {
   readFile: (filePath: string) => ipcRenderer.invoke('fs:readFile', filePath),
   readOfficePreview: (filePath: string) => ipcRenderer.invoke('office:readPreview', filePath),
   openWithSystem: (filePath: string) => ipcRenderer.invoke('shell:openPath', filePath),
+  openExternalUrl: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   writeFile: (filePath: string, content: string) => ipcRenderer.invoke('fs:writeFile', filePath, content),
   createFile: (filePath: string) => ipcRenderer.invoke('fs:createFile', filePath),
   createDir: (dirPath: string) => ipcRenderer.invoke('fs:createDir', dirPath),
@@ -18,8 +19,11 @@ const api: ElectronAPI = {
   openTerminal: (dirPath: string) => ipcRenderer.invoke('fs:openTerminal', dirPath),
   appendGitignore: (repoPath: string, entry: string) => ipcRenderer.invoke('git:appendGitignore', repoPath, entry),
   searchFiles: (rootPath: string, query: string) => ipcRenderer.invoke('fs:searchFiles', rootPath, query),
-  searchInFiles: (searchRoot: string, query: string, options?: { caseSensitive?: boolean; maxResults?: number }) =>
-    ipcRenderer.invoke('fs:searchInFiles', searchRoot, query, options),
+  searchInFiles: (
+    searchRoot: string,
+    query: string,
+    options?: { caseSensitive?: boolean; maxResults?: number; fileMask?: string }
+  ) => ipcRenderer.invoke('fs:searchInFiles', searchRoot, query, options),
 
   gitGetCurrentUser: (repoPath: string) => ipcRenderer.invoke('git:getCurrentUser', repoPath),
   gitGetBranches: (repoPath: string) => ipcRenderer.invoke('git:getBranches', repoPath),
@@ -54,6 +58,8 @@ const api: ElectronAPI = {
   gitPush: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
   gitUpdateBranch: (repoPath: string, branch) => ipcRenderer.invoke('git:updateBranch', repoPath, branch),
   gitPushBranch: (repoPath: string, branch) => ipcRenderer.invoke('git:pushBranch', repoPath, branch),
+  gitGetCreateMrUrl: (repoPath: string, branchName?: string) =>
+    ipcRenderer.invoke('git:getCreateMrUrl', repoPath, branchName),
 
   gitGetStashes: (repoPath: string) => ipcRenderer.invoke('git:getStashes', repoPath),
   gitStashPush: (repoPath: string, message?: string, includeUntracked?: boolean) =>

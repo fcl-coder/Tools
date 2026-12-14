@@ -63,9 +63,11 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "build/icon.*",
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "portable",
         "nsis"

@@ -380,12 +380,41 @@ const BINARY_EXTS = new Set([
   '.xlsx', '.xls', '.docx', '.doc', '.pptx', '.ppt', '.pyc', '.o', '.a',
 ]);
 
+// Parses user-entered file type mask like "java, xml", "*.java *.xml", ".ts,.vue"
+// into git grep glob pathspecs and extension list.
+function parseFileMask(fileMask?: string): { pathspecs: string[]; exts: string[] } {
+  if (!fileMask || !fileMask.trim()) return { pathspecs: [], exts: [] };
+  const tokens = fileMask
+    .split(/[,;，；\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const pathspecs: string[] = [];
+  const exts: string[] = [];
+
+  for (const tok of tokens) {
+    if (tok.includes('*') || tok.includes('?')) {
+      const normalized = tok.startsWith('**/') ? tok : `**/${tok}`;
+      pathspecs.push(`:(glob)${normalized}`);
+      const m = tok.match(/(\.[a-zA-Z0-9_-]+)$/);
+      if (m) exts.push(m[1].toLowerCase());
+    } else {
+      const ext = tok.startsWith('.') ? tok.toLowerCase() : `.${tok.toLowerCase()}`;
+      exts.push(ext);
+      pathspecs.push(`:(glob)**/*${ext}`);
+    }
+  }
+
+  return { pathspecs, exts };
+}
+
 function runGitGrep(
   repoPath: string,
   baseRoot: string,
   query: string,
   caseSensitive: boolean,
-  maxResults: number
+  maxResults: number,
+  pathspecs: string[]
 ): Promise<{ matches: ContentSearchMatch[]; truncated: boolean }> {
   return new Promise((resolve) => {
     const args = [
@@ -399,6 +428,9 @@ function runGitGrep(
     ];
     if (!caseSensitive) args.push('-i');
     args.push('-e', query);
+    if (pathspecs.length > 0) {
+      args.push('--', ...pathspecs);
+    }
 
     execFile(
       'git',
@@ -459,17 +491,19 @@ function runGitGrep(
 export async function searchContentInFiles(
   searchRoot: string,
   query: string,
-  options?: { caseSensitive?: boolean; maxResults?: number }
+  options?: { caseSensitive?: boolean; maxResults?: number; fileMask?: string }
 ): Promise<{ matches: ContentSearchMatch[]; truncated: boolean }> {
   const rawQuery = query.trim();
   if (!rawQuery) return { matches: [], truncated: false };
 
   const caseSensitive = Boolean(options?.caseSensitive);
   const maxResults = options?.maxResults ?? 200;
+  const { pathspecs, exts } = parseFileMask(options?.fileMask);
+  const extSet = exts.length > 0 ? new Set(exts) : null;
 
   // Fast path 1: searchRoot itself is a Git repo -> native C multi-threaded `git grep` (<50ms!)
   if (await isGitRepository(searchRoot)) {
-    return runGitGrep(searchRoot, searchRoot, rawQuery, caseSensitive, maxResults);
+    return runGitGrep(searchRoot, searchRoot, rawQuery, caseSensitive, maxResults, pathspecs);
   }
 
   // Fast path 2: searchRoot is a multi-repo parent folder -> run `git grep` in parallel across child repos!
@@ -477,7 +511,7 @@ export async function searchContentInFiles(
   if (childRepos.length > 0) {
     const perRepoLimit = Math.max(40, Math.ceil(maxResults / childRepos.length) + 20);
     const results = await Promise.all(
-      childRepos.map((rp) => runGitGrep(rp, searchRoot, rawQuery, caseSensitive, perRepoLimit))
+      childRepos.map((rp) => runGitGrep(rp, searchRoot, rawQuery, caseSensitive, perRepoLimit, pathspecs))
     );
     const merged: ContentSearchMatch[] = [];
     let truncated = false;
@@ -526,6 +560,7 @@ export async function searchContentInFiles(
       } else {
         const ext = path.extname(d.name).toLowerCase();
         if (BINARY_EXTS.has(ext)) continue;
+        if (extSet && !extSet.has(ext)) continue;
 
         try {
           const stat = await fs.stat(fullPath);
