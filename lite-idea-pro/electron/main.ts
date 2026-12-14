@@ -16,6 +16,7 @@ import {
 import { readOfficePreview } from './officeService';
 import * as git from './gitService';
 import * as term from './terminalService';
+import { generateWithAi } from './aiService';
 import type { GitLogFilter } from '../src/types/ipc';
 
 let mainWindow: BrowserWindow | null = null;
@@ -366,6 +367,15 @@ function registerIpc() {
     git.stashApply(repoPath, ref, pop)
   );
   ipcMain.handle('git:stashDrop', (_e, repoPath: string, ref: string) => git.stashDrop(repoPath, ref));
+  ipcMain.handle('git:getConflictFile', (_e, repoPath: string, filePath: string) =>
+    git.getConflictFile(repoPath, filePath)
+  );
+  ipcMain.handle('git:resolveConflictFile', (_e, repoPath: string, filePath: string, resolvedContent: string) =>
+    git.resolveConflictFile(repoPath, filePath, resolvedContent)
+  );
+  ipcMain.handle('ai:generate', (_e, config, repoPath: string, files: string[], mode: 'commit' | 'summary') =>
+    generateWithAi(config, repoPath, files, mode)
+  );
 
   ipcMain.handle('git:getConsoleLogs', () => git.getConsoleLogs());
   ipcMain.handle('git:clearConsoleLogs', () => git.clearConsoleLogs());

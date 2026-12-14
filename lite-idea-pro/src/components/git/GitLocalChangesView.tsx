@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Folder,
   FolderOpen,
   FolderTree,
+  GitMerge,
   History,
   List,
   MinusCircle,
@@ -19,10 +21,13 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { GitChangedFile } from '../../types/ipc';
 import { DiffViewer } from '../DiffViewer';
+import { MergeConflictModal } from '../pro/MergeConflictModal';
+import { loadAiConfig } from '../pro/AiSettingsModal';
 import { buildCompactFileTree, FileTreeNode, getDirName, getFileName } from '../../utils/format';
 
 const CHANGES_VIEW_MODE_KEY = 'lite-idea-git:changesViewMode';
@@ -60,6 +65,8 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [conflictFile, setConflictFile] = useState<string | null>(null);
   const [leftWidth, setLeftWidth] = useState(360);
   const [viewMode, setViewMode] = useState<'tree' | 'flat'>(() => {
     return localStorage.getItem(CHANGES_VIEW_MODE_KEY) === 'flat' ? 'flat' : 'tree';
@@ -338,6 +345,32 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
       setBusy(false);
     }
   };
+
+  const handleAiGenerate = async (mode: 'commit' | 'summary') => {
+    const cfg = loadAiConfig();
+    const targetFiles = Array.from(checked);
+    setAiBusy(true);
+    onNotify(mode === 'commit' ? 'AI 正在分析变更并生成 Commit...' : 'AI 正在生成变更摘要...', 'info');
+    try {
+      const res = await window.api.aiGenerate(cfg, repoPath, targetFiles, mode);
+      if (!res.ok || !res.content) {
+        onNotify(res.error || 'AI 生成失败', 'error');
+        return;
+      }
+      if (mode === 'commit') {
+        setCommitMsg(res.content);
+        onNotify('已生成 Commit 提交信息', 'success');
+      } else {
+        navigator.clipboard.writeText(res.content);
+        onOpenDiff('✨ AI 变更摘要 / MR 描述（已自动复制到剪贴板）', res.content);
+        onNotify('AI 变更摘要已生成并复制到剪贴板', 'success');
+      }
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const conflictFiles = useMemo(() => files.filter((f) => f.status === 'U'), [files]);
 
   const handleShelve = async () => {
     const msg = window.prompt('输入 Shelf / Stash 备注（可选）:', commitMsg || '');
@@ -701,6 +734,32 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
           </div>
         </div>
 
+        {conflictFiles.length > 0 && (
+          <div
+            style={{
+              padding: '5px 10px',
+              background: 'var(--diff-del-bg)',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 11.5,
+              color: 'var(--status-conflict)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+              <AlertTriangle size={13} /> 检测到 {conflictFiles.length} 个合并冲突文件
+            </span>
+            <button
+              className="toolbar-btn primary"
+              style={{ height: 21, padding: '0 8px', fontSize: 11 }}
+              onClick={() => setConflictFile(conflictFiles[0].path)}
+            >
+              <GitMerge size={11} /> 三方合并解决
+            </button>
+          </div>
+        )}
+
         <div
           className="tree-scroll"
           tabIndex={0}
@@ -767,12 +826,32 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
               }
             }}
           />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, cursor: 'pointer' }}>
-              <input type="checkbox" checked={amend} onChange={(e) => setAmend(e.target.checked)} />
-              Amend
-            </label>
-            <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, cursor: 'pointer' }}>
+                <input type="checkbox" checked={amend} onChange={(e) => setAmend(e.target.checked)} />
+                Amend
+              </label>
+              <button
+                className="toolbar-btn outlined"
+                style={{ height: 23, padding: '0 6px', fontSize: 11, color: '#7c3aed' }}
+                disabled={aiBusy || files.length === 0}
+                onClick={() => handleAiGenerate('commit')}
+                title="AI 根据勾选文件 Diff 一键生成 Commit Message"
+              >
+                <Sparkles size={11} /> AI Commit
+              </button>
+              <button
+                className="toolbar-btn outlined"
+                style={{ height: 23, padding: '0 6px', fontSize: 11, color: '#7c3aed' }}
+                disabled={aiBusy || files.length === 0}
+                onClick={() => handleAiGenerate('summary')}
+                title="AI 生成结构化 MR 变更摘要并复制到剪贴板"
+              >
+                AI 摘要
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 5 }}>
               <button
                 className="toolbar-btn primary"
                 disabled={busy}
@@ -785,7 +864,7 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
                 disabled={busy}
                 onClick={() => handleCommit(true)}
               >
-                <Send size={12} /> Commit & Push
+                <Send size={12} /> Push
               </button>
             </div>
           </div>
@@ -808,6 +887,23 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
           style={{ left: ctxMenu.x, top: ctxMenu.y, minWidth: 220 }}
           onClick={(e) => e.stopPropagation()}
         >
+          {ctxMenu.file.status === 'U' && (
+            <>
+              <button
+                className="context-menu-item"
+                style={{ color: 'var(--status-conflict)', fontWeight: 600 }}
+                onClick={() => {
+                  const p = ctxMenu.file.path;
+                  setCtxMenu(null);
+                  setConflictFile(p);
+                }}
+              >
+                <GitMerge size={13} />
+                三方合并解决冲突 (3-Way Merge)...
+              </button>
+              <div className="context-menu-sep" />
+            </>
+          )}
           <button
             className="context-menu-item"
             onClick={() => handleContextAction('rollback', ctxMenu.file, ctxMenu.targets)}
@@ -917,6 +1013,14 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
           </button>
         </div>
       )}
+      <MergeConflictModal
+        open={Boolean(conflictFile)}
+        repoPath={repoPath}
+        filePath={conflictFile}
+        onClose={() => setConflictFile(null)}
+        onResolved={onRepoMutated}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

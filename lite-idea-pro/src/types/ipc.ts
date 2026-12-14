@@ -5,6 +5,11 @@ export interface RepoInfo {
   currentBranch: string;
   isDetached: boolean;
   changeCount: number;
+  conflictCount: number;
+  ahead: number;
+  behind: number;
+  lastCommitSubject?: string;
+  lastCommitTimestamp?: number;
 }
 
 export interface FsEntry {
@@ -99,6 +104,13 @@ export interface OfficePreviewResult {
   error?: string;
 }
 
+export interface AiConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  language: 'zh' | 'en';
+}
+
 export interface ContentSearchMatch {
   filePath: string;
   relativePath: string;
@@ -165,6 +177,14 @@ export interface ElectronAPI {
   gitStashDiff: (repoPath: string, ref: string, filePath: string) => Promise<string>;
   gitStashApply: (repoPath: string, ref: string, pop?: boolean) => Promise<{ ok: boolean; error?: string }>;
   gitStashDrop: (repoPath: string, ref: string) => Promise<{ ok: boolean; error?: string }>;
+  gitGetConflictFile: (repoPath: string, filePath: string) => Promise<{ content: string; error?: string }>;
+  gitResolveConflictFile: (repoPath: string, filePath: string, resolvedContent: string) => Promise<{ ok: boolean; error?: string }>;
+  aiGenerate: (
+    config: AiConfig,
+    repoPath: string,
+    files: string[],
+    mode: 'commit' | 'summary'
+  ) => Promise<{ ok: boolean; content?: string; error?: string }>;
 
   gitGetConsoleLogs: () => Promise<GitConsoleEntry[]>;
   gitClearConsoleLogs: () => Promise<void>;

@@ -5,9 +5,11 @@ import {
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  Layers,
   Moon,
   RefreshCw,
   Search,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import type { RepoInfo } from './types/ipc';
@@ -15,6 +17,8 @@ import { ProjectTree } from './components/ProjectTree';
 import { CodeEditorPane, OFFICE_EXT_RE, OpenTab } from './components/CodeEditorPane';
 import { DiffViewer } from './components/DiffViewer';
 import { FindInFilesModal } from './components/FindInFilesModal';
+import { MultiRepoDashboard } from './components/pro/MultiRepoDashboard';
+import { AiSettingsModal } from './components/pro/AiSettingsModal';
 import { GitTabId, GitToolWindow } from './components/git/GitToolWindow';
 
 interface ToastAction {
@@ -118,6 +122,8 @@ export const App: React.FC = () => {
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const [jumpTarget, setJumpTarget] = useState<{ path: string; line: number; nonce: number } | null>(null);
   const [findModalOpen, setFindModalOpen] = useState(false);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [externalPathFilter, setExternalPathFilter] = useState<{ path: string; nonce: number } | null>(null);
 
   // Diff overlay in editor area (when clicking a file in Git Log)
@@ -603,6 +609,20 @@ export const App: React.FC = () => {
       {/* Top Toolbar */}
       <div className="top-toolbar">
         <div className="toolbar-left">
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: '2px 6px',
+              borderRadius: 4,
+              background: 'linear-gradient(135deg, #2563eb, #7c3aed)',
+              color: '#fff',
+              letterSpacing: '0.4px',
+            }}
+            title="LiteIDEA Pro Commercial Edition"
+          >
+            PRO
+          </span>
           <button className="toolbar-btn outlined" onClick={handleOpenFolder}>
             <FolderOpen size={14} color="#2563eb" />
             打开文件夹
@@ -636,6 +656,22 @@ export const App: React.FC = () => {
         </div>
 
         <div className="toolbar-right">
+          {visibleRepos.length > 0 && (
+            <button
+              className="toolbar-btn outlined"
+              onClick={() => setDashboardOpen(true)}
+              title="打开多仓库总控台（批量 Fetch / Pull / Push / 切分支）"
+            >
+              <Layers size={13} color="#3574f0" /> 多仓总控台 ({visibleRepos.length})
+            </button>
+          )}
+          <button
+            className="toolbar-btn"
+            onClick={() => setAiSettingsOpen(true)}
+            title="配置 AI Commit / 变更摘要助手 (BYOK)"
+          >
+            <Sparkles size={13} color="#8b5cf6" /> AI 设置
+          </button>
           <button
             className="toolbar-btn"
             disabled={!rootPath}
@@ -801,9 +837,29 @@ export const App: React.FC = () => {
               <span>UTF-8</span>
             </>
           )}
-          <span>零编译 · 极低内存</span>
+          <span>LiteIDEA Pro · 零编译极低内存</span>
         </div>
       </div>
+
+      {/* Multi-Repo Dashboard Modal */}
+      <MultiRepoDashboard
+        open={dashboardOpen}
+        repos={visibleRepos}
+        onClose={() => setDashboardOpen(false)}
+        onSelectRepo={(rp, targetTab) => {
+          setActiveRepoPath(rp);
+          if (targetTab) setGitTab(targetTab);
+        }}
+        onRefreshAll={handleRefreshAll}
+        onNotify={notify}
+      />
+
+      {/* AI Settings Modal */}
+      <AiSettingsModal
+        open={aiSettingsOpen}
+        onClose={() => setAiSettingsOpen(false)}
+        onSaved={() => notify('AI 配置已保存', 'success')}
+      />
 
       {/* Find in Files Modal (Ctrl+Shift+F) */}
       <FindInFilesModal

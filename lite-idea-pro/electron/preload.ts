@@ -70,6 +70,12 @@ const api: ElectronAPI = {
   gitStashApply: (repoPath: string, ref: string, pop?: boolean) =>
     ipcRenderer.invoke('git:stashApply', repoPath, ref, pop),
   gitStashDrop: (repoPath: string, ref: string) => ipcRenderer.invoke('git:stashDrop', repoPath, ref),
+  gitGetConflictFile: (repoPath: string, filePath: string) =>
+    ipcRenderer.invoke('git:getConflictFile', repoPath, filePath),
+  gitResolveConflictFile: (repoPath: string, filePath: string, resolvedContent: string) =>
+    ipcRenderer.invoke('git:resolveConflictFile', repoPath, filePath, resolvedContent),
+  aiGenerate: (config, repoPath, files, mode) =>
+    ipcRenderer.invoke('ai:generate', config, repoPath, files, mode),
 
   gitGetConsoleLogs: () => ipcRenderer.invoke('git:getConsoleLogs'),
   gitClearConsoleLogs: () => ipcRenderer.invoke('git:clearConsoleLogs'),

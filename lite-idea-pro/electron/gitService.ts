@@ -94,9 +94,11 @@ export function runGit(
 }
 
 export async function getRepoSummary(rootPath: string, repoPath: string): Promise<RepoInfo> {
-  const [branchRes, statusRes] = await Promise.all([
+  const [branchRes, statusRes, trackRes, lastLogRes] = await Promise.all([
     runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], { logToConsole: false }),
     runGit(repoPath, ['status', '--porcelain=v1'], { logToConsole: false }),
+    runGit(repoPath, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'], { logToConsole: false }),
+    runGit(repoPath, ['log', '-1', '--pretty=format:%at\x1f%s'], { logToConsole: false }),
   ]);
 
   let currentBranch = branchRes.stdout.trim();
@@ -112,6 +114,30 @@ export async function getRepoSummary(rootPath: string, repoPath: string): Promis
     .map((l) => l.trimEnd())
     .filter(Boolean);
 
+  let conflictCount = 0;
+  for (const line of lines) {
+    if (line.length >= 2) {
+      const xy = line.slice(0, 2);
+      if (xy.includes('U') || xy === 'AA' || xy === 'DD') conflictCount++;
+    }
+  }
+
+  let ahead = 0;
+  let behind = 0;
+  if (trackRes.exitCode === 0 && trackRes.stdout.trim()) {
+    const parts = trackRes.stdout.trim().split(/\s+/);
+    ahead = parseInt(parts[0], 10) || 0;
+    behind = parseInt(parts[1], 10) || 0;
+  }
+
+  let lastCommitTimestamp: number | undefined;
+  let lastCommitSubject: string | undefined;
+  if (lastLogRes.exitCode === 0 && lastLogRes.stdout.trim()) {
+    const [ts, subj] = lastLogRes.stdout.trim().split('\x1f');
+    lastCommitTimestamp = Number(ts) || undefined;
+    lastCommitSubject = subj || undefined;
+  }
+
   const rel = path.relative(rootPath, repoPath);
 
   return {
@@ -121,6 +147,11 @@ export async function getRepoSummary(rootPath: string, repoPath: string): Promis
     currentBranch,
     isDetached,
     changeCount: lines.length,
+    conflictCount,
+    ahead,
+    behind,
+    lastCommitSubject,
+    lastCommitTimestamp,
   };
 }
 
@@ -856,4 +887,31 @@ export async function stashApply(repoPath: string, ref: string, pop = false) {
 export async function stashDrop(repoPath: string, ref: string) {
   const res = await runGit(repoPath, ['stash', 'drop', ref]);
   return res.exitCode === 0 ? { ok: true } : { ok: false, error: res.stderr || res.stdout };
+}
+
+export async function getConflictFile(repoPath: string, filePath: string): Promise<{ content: string; error?: string }> {
+  try {
+    const full = path.join(repoPath, filePath);
+    const content = await fs.readFile(full, 'utf8');
+    return { content };
+  } catch (err: any) {
+    return { content: '', error: err?.message || String(err) };
+  }
+}
+
+export async function resolveConflictFile(
+  repoPath: string,
+  filePath: string,
+  resolvedContent: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const full = path.join(repoPath, filePath);
+    await fs.writeFile(full, resolvedContent, 'utf8');
+    const stageRes = await runGit(repoPath, ['add', '--', filePath]);
+    return stageRes.exitCode === 0
+      ? { ok: true }
+      : { ok: false, error: stageRes.stderr || stageRes.stdout };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || String(err) };
+  }
 }

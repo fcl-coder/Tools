@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -118,10 +118,13 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
   const [pathFilter, setPathFilter] = useState<string>('');
   const [showPathInput, setShowPathInput] = useState(false);
 
-  // Commits & selection
+  // Commits & selection + Virtual scrolling state
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingLog, setLoadingLog] = useState(false);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportH, setViewportH] = useState(500);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
   const [selectedCommit, setSelectedCommit] = useState<GitCommit | null>(null);
   const [commitFiles, setCommitFiles] = useState<GitChangedFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
@@ -227,7 +230,7 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
           query: queryText || undefined,
           dateSince: dateFilter || undefined,
           pathFilter: pathFilter || undefined,
-          limit: 250,
+          limit: 500,
           skip,
         });
         setCommits((prev) => (append ? [...prev, ...res.commits] : res.commits));
@@ -329,6 +332,25 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
     () => graphRows.reduce((acc, r) => Math.max(acc, r.maxLanes), 2),
     [graphRows]
   );
+
+  // Measure virtual scroll viewport height on resize
+  useEffect(() => {
+    const el = listScrollRef.current;
+    if (!el) return;
+    const update = () => setViewportH(el.clientHeight || 500);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const OVERSCAN = 12;
+  const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const visibleCount = Math.ceil(viewportH / ROW_HEIGHT) + OVERSCAN * 2;
+  const endIdx = Math.min(graphRows.length, startIdx + visibleCount);
+  const visibleGraphRows = graphRows.slice(startIdx, endIdx);
+  const topSpacer = startIdx * ROW_HEIGHT;
+  const bottomSpacer = Math.max(0, (graphRows.length - endIdx) * ROW_HEIGHT);
 
   const toggleFolder = (id: string) => {
     setExpandedFolders((prev) => {
@@ -831,7 +853,11 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
           </div>
         </div>
 
-        <div className="commit-list-scroll">
+        <div
+          ref={listScrollRef}
+          className="commit-list-scroll"
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        >
           {loadingLog && commits.length === 0 ? (
             <div className="empty-state" style={{ fontSize: 12 }}>
               加载提交历史...
@@ -842,7 +868,8 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
             </div>
           ) : (
             <>
-              {graphRows.map((row) => {
+              {topSpacer > 0 && <div style={{ height: topSpacer }} />}
+              {visibleGraphRows.map((row) => {
                 const c = row.commit;
                 const isSel = selectedCommit?.hash === c.hash;
                 return (
@@ -882,6 +909,7 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
                   </div>
                 );
               })}
+              {bottomSpacer > 0 && <div style={{ height: bottomSpacer }} />}
 
               {hasMore && (
                 <div style={{ padding: 10, textAlign: 'center' }}>
@@ -890,7 +918,7 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
                     disabled={loadingLog}
                     onClick={() => loadCommits(commits.length, true)}
                   >
-                    {loadingLog ? '加载中...' : '加载更多提交记录'}
+                    {loadingLog ? '加载中...' : `加载更多提交记录（已加载 ${commits.length} 条）`}
                   </button>
                 </div>
               )}

@@ -15,7 +15,7 @@
 
 ## Pro 商用版升级路线图
 
-- [ ] **Phase 1：多仓库聚合总控台 & 批量操作**（一屏总览全部仓库的分支、改动数、领先/落后状态，支持勾选多仓一键 `Fetch / Pull / Push / 批量切分支`）
-- [ ] **Phase 2：可视化三方合并冲突解决器（3-Way Merge）**（左侧 Ours / 右侧 Theirs / 中间 Result，一键采纳左/右/双向保留并自动 `git add`）
-- [ ] **Phase 3：AI 智能提交与变更摘要助手（BYOK）**（接入用户自带 DeepSeek / OpenAI / Claude / Gemini Key，一键基于 Diff 生成规范 Commit Message 与 MR 描述）
-- [ ] **Phase 4：大仓库虚拟滚动 & 商用交付打包**（万级提交丝滑滚动、独立 Windows 便携版/安装版 `.exe`）
+- [x] **Phase 1：多仓库聚合总控台 & 批量操作**（一屏总览全部仓库的分支、改动数、领先/落后状态，支持勾选多仓一键 `Fetch / Pull / Push / 批量切分支`）
+- [x] **Phase 2：可视化三方合并冲突解决器（3-Way Merge）**（左侧 Ours / 右侧 Theirs / 中间 Result，一键采纳左/右/双向保留并自动 `git add`）
+- [x] **Phase 3：AI 智能提交与变更摘要助手（BYOK）**（接入用户自带 DeepSeek / OpenAI / Claude / Gemini / Ollama Key，一键基于 Diff 生成规范 Commit Message 与 MR 描述）
+- [x] **Phase 4：大仓库虚拟滚动 & 商用交付打包**（万级提交丝滑滚动、独立 Windows 便携版/安装版 `.exe`）
