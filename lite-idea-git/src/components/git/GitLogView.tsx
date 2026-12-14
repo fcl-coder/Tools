@@ -7,9 +7,12 @@ import {
   Copy,
   FileCode2,
   Folder,
+  FolderOpen,
+  FolderTree,
   GitBranch as GitBranchIcon,
   GitCommitHorizontal,
   GitMerge,
+  List,
   RefreshCw,
   RotateCcw,
   Search,
@@ -19,7 +22,15 @@ import {
   X,
 } from 'lucide-react';
 import type { GitBranch, GitChangedFile, GitCommit } from '../../types/ipc';
-import { buildBranchTree, BranchTreeNode, formatIdeaDate, getDirName, getFileName } from '../../utils/format';
+import {
+  buildBranchTree,
+  buildCompactFileTree,
+  BranchTreeNode,
+  FileTreeNode,
+  formatIdeaDate,
+  getDirName,
+  getFileName,
+} from '../../utils/format';
 import { computeCommitGraph, CommitGraphRow } from '../../utils/commitGraph';
 
 interface GitLogViewProps {
@@ -114,6 +125,8 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
   const [commitFiles, setCommitFiles] = useState<GitChangedFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [filesTreeMode, setFilesTreeMode] = useState(true);
+  const [collapsedCommitDirs, setCollapsedCommitDirs] = useState<Set<string>>(new Set());
 
   // Context menu for branch & commit actions
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; branch: GitBranch } | null>(null);
@@ -235,7 +248,18 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
 
   useEffect(() => {
     loadMeta();
-  }, [loadMeta, refreshToken]);
+    if (!repoPath) return;
+    let cancelled = false;
+    window.api.gitBackgroundFetch(repoPath).then((res) => {
+      if (!cancelled && res.changed) {
+        loadMeta();
+        loadCommits(0, false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadMeta, loadCommits, repoPath, refreshToken]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -299,6 +323,7 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
   }, [filteredBranches]);
 
   const graphRows = useMemo(() => computeCommitGraph(commits), [commits]);
+  const commitFilesTree = useMemo(() => buildCompactFileTree(commitFiles), [commitFiles]);
   const maxGraphLanes = useMemo(
     () => graphRows.reduce((acc, r) => Math.max(acc, r.maxLanes), 2),
     [graphRows]
@@ -537,6 +562,49 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
           <span className="tree-label" style={{ fontWeight: br.isCurrent ? 600 : 400 }}>
             {node.label}
           </span>
+
+          {!br.isRemote && ((br.behind ?? 0) > 0 || (br.ahead ?? 0) > 0) && (
+            <span
+              style={{
+                marginLeft: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 11,
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              {(br.behind ?? 0) > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    color: isSelected ? '#bfdbfe' : '#2563eb',
+                  }}
+                  title={`落后远端 ${br.behind} 个提交（可 Update / Pull 更新）`}
+                >
+                  <ArrowDownToLine size={11} />
+                  {br.behind}
+                </span>
+              )}
+              {(br.ahead ?? 0) > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    color: isSelected ? '#bbf7d0' : '#067d17',
+                  }}
+                  title={`领先远端 ${br.ahead} 个提交（可 Push 推送）`}
+                >
+                  <ArrowUpFromLine size={11} />
+                  {br.ahead}
+                </span>
+              )}
+            </span>
+          )}
         </div>
       );
     });
@@ -830,9 +898,19 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
         >
           <div className="pane-header" style={{ height: 28, fontSize: 11.5 }}>
             <span>Changed Files {commitFiles.length > 0 ? `(${commitFiles.length})` : ''}</span>
-            <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11 }}>
-              点击文件查看 Diff
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11 }}>
+                点击查看 Diff
+              </span>
+              <button
+                className={`toolbar-btn ${filesTreeMode ? 'active' : ''}`}
+                style={{ height: 20, padding: '0 4px' }}
+                title={filesTreeMode ? '切换为平铺列表' : '切换为目录树视图'}
+                onClick={() => setFilesTreeMode((m) => !m)}
+              >
+                {filesTreeMode ? <FolderTree size={12} /> : <List size={12} />}
+              </button>
+            </div>
           </div>
 
           <div className="tree-scroll">
@@ -848,6 +926,66 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
               <div className="empty-state" style={{ fontSize: 12 }}>
                 此提交无文件改动
               </div>
+            ) : filesTreeMode ? (
+              (() => {
+                const renderCommitTree = (nodes: FileTreeNode[], depth: number): React.ReactNode =>
+                  nodes.map((node) => {
+                    if (!node.isFolder && node.file) {
+                      const f = node.file;
+                      return (
+                        <div
+                          key={f.path}
+                          className={`tree-row ${selectedFilePath === f.path ? 'selected' : ''}`}
+                          style={{ paddingLeft: 10 + depth * 14 }}
+                          onClick={() => handleOpenCommitFileDiff(f)}
+                          title={f.path}
+                        >
+                          <span
+                            className={`git-status-${f.status}`}
+                            style={{ width: 14, fontWeight: 700, fontSize: 11, flexShrink: 0 }}
+                          >
+                            {f.status}
+                          </span>
+                          <FileCode2 size={13} color="#64748b" style={{ flexShrink: 0 }} />
+                          <span className={`tree-label git-status-${f.status}`}>{getFileName(f.path)}</span>
+                        </div>
+                      );
+                    }
+                    const isCol = collapsedCommitDirs.has(node.id);
+                    return (
+                      <React.Fragment key={node.id}>
+                        <div
+                          className="tree-row"
+                          style={{ paddingLeft: 6 + depth * 14 }}
+                          onClick={() =>
+                            setCollapsedCommitDirs((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(node.id)) next.delete(node.id);
+                              else next.add(node.id);
+                              return next;
+                            })
+                          }
+                          title={node.label}
+                        >
+                          {isCol ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                          {isCol ? (
+                            <Folder size={13} color="#ca8a04" style={{ flexShrink: 0 }} />
+                          ) : (
+                            <FolderOpen size={13} color="#eab308" style={{ flexShrink: 0 }} />
+                          )}
+                          <span className="tree-label" style={{ fontWeight: 500 }}>
+                            {node.label}
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 4 }}>
+                            {node.filePaths.length}
+                          </span>
+                        </div>
+                        {!isCol && renderCommitTree(node.children, depth + 1)}
+                      </React.Fragment>
+                    );
+                  });
+                return renderCommitTree(commitFilesTree, 0);
+              })()
             ) : (
               commitFiles.map((f) => (
                 <div

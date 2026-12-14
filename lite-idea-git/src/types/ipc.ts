@@ -33,6 +33,8 @@ export interface GitBranch {
   hash: string;
   upstream?: string;
   track?: string;
+  ahead?: number;
+  behind?: number;
 }
 
 export interface GitCommit {
@@ -149,6 +151,7 @@ export interface ElectronAPI {
   gitRevertCommit: (repoPath: string, hash: string) => Promise<{ ok: boolean; error?: string }>;
   gitResetToCommit: (repoPath: string, hash: string, mode: 'soft' | 'mixed' | 'hard') => Promise<{ ok: boolean; error?: string }>;
   gitFetch: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
+  gitBackgroundFetch: (repoPath: string) => Promise<{ fetched: boolean; changed: boolean }>;
   gitPull: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
   gitPush: (repoPath: string) => Promise<{ ok: boolean; error?: string }>;
   gitUpdateBranch: (repoPath: string, branch: GitBranch) => Promise<{ ok: boolean; error?: string }>;

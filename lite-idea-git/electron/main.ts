@@ -257,6 +257,7 @@ function registerIpc() {
     git.resetToCommit(repoPath, hash, mode)
   );
   ipcMain.handle('git:fetch', (_e, repoPath: string) => git.fetchRepo(repoPath));
+  ipcMain.handle('git:backgroundFetch', (_e, repoPath: string) => git.backgroundFetchRepo(repoPath));
   ipcMain.handle('git:pull', (_e, repoPath: string) => git.pullRepo(repoPath));
   ipcMain.handle('git:push', (_e, repoPath: string) => git.pushRepo(repoPath));
   ipcMain.handle('git:updateBranch', (_e, repoPath: string, branch) => git.updateBranch(repoPath, branch));

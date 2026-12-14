@@ -49,6 +49,7 @@ const api: ElectronAPI = {
   gitResetToCommit: (repoPath: string, hash: string, mode: 'soft' | 'mixed' | 'hard') =>
     ipcRenderer.invoke('git:resetToCommit', repoPath, hash, mode),
   gitFetch: (repoPath: string) => ipcRenderer.invoke('git:fetch', repoPath),
+  gitBackgroundFetch: (repoPath: string) => ipcRenderer.invoke('git:backgroundFetch', repoPath),
   gitPull: (repoPath: string) => ipcRenderer.invoke('git:pull', repoPath),
   gitPush: (repoPath: string) => ipcRenderer.invoke('git:push', repoPath),
   gitUpdateBranch: (repoPath: string, branch) => ipcRenderer.invoke('git:updateBranch', repoPath, branch),

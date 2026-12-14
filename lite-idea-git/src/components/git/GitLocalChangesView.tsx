@@ -1,13 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   EyeOff,
   FileCode2,
   FileDiff,
+  Folder,
   FolderOpen,
+  FolderTree,
   History,
+  List,
   MinusCircle,
   Pencil,
   PlusCircle,
@@ -18,7 +23,9 @@ import {
 } from 'lucide-react';
 import type { GitChangedFile } from '../../types/ipc';
 import { DiffViewer } from '../DiffViewer';
-import { getDirName, getFileName } from '../../utils/format';
+import { buildCompactFileTree, FileTreeNode, getDirName, getFileName } from '../../utils/format';
+
+const CHANGES_VIEW_MODE_KEY = 'lite-idea-git:changesViewMode';
 
 interface GitLocalChangesViewProps {
   repoPath: string;
@@ -54,6 +61,10 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
   const [amend, setAmend] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leftWidth, setLeftWidth] = useState(360);
+  const [viewMode, setViewMode] = useState<'tree' | 'flat'>(() => {
+    return localStorage.getItem(CHANGES_VIEW_MODE_KEY) === 'flat' ? 'flat' : 'tree';
+  });
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
@@ -159,7 +170,7 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
     if (e.shiftKey && anchorIndexRef.current !== null) {
       const start = Math.min(anchorIndexRef.current, index);
       const end = Math.max(anchorIndexRef.current, index);
-      const rangePaths = files.slice(start, end + 1).map((f) => f.path);
+      const rangePaths = visibleOrderedFiles.slice(start, end + 1).map((f) => f.path);
       setSelectedPaths(new Set(rangePaths));
       return;
     }
@@ -189,8 +200,10 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
       setChecked((prev) => {
         const next = new Set(prev);
         for (let i = start; i <= end; i++) {
-          if (willCheck) next.add(files[i].path);
-          else next.delete(files[i].path);
+          if (visibleOrderedFiles[i]) {
+            if (willCheck) next.add(visibleOrderedFiles[i].path);
+            else next.delete(visibleOrderedFiles[i].path);
+          }
         }
         return next;
       });
@@ -444,6 +457,169 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
 
   const batchCountLabel = (n: number) => (n > 1 ? ` (${n} 个文件)` : '');
 
+  const fileTree = useMemo(() => buildCompactFileTree(files), [files]);
+
+  // Flat ordered list matching visual order in tree mode so Shift+Click range selection works intuitively!
+  const visibleOrderedFiles = useMemo(() => {
+    if (viewMode === 'flat') return files;
+    const out: GitChangedFile[] = [];
+    const visit = (nodes: FileTreeNode[]) => {
+      for (const n of nodes) {
+        if (n.isFolder) {
+          if (!collapsedDirs.has(n.id)) visit(n.children);
+        } else if (n.file) {
+          out.push(n.file);
+        }
+      }
+    };
+    visit(fileTree);
+    return out;
+  }, [viewMode, files, fileTree, collapsedDirs]);
+
+  const indexByPath = useMemo(() => {
+    const m = new Map<string, number>();
+    visibleOrderedFiles.forEach((f, i) => m.set(f.path, i));
+    return m;
+  }, [visibleOrderedFiles]);
+
+  const toggleViewMode = () => {
+    const next = viewMode === 'tree' ? 'flat' : 'tree';
+    setViewMode(next);
+    localStorage.setItem(CHANGES_VIEW_MODE_KEY, next);
+  };
+
+  const toggleFolderCheck = (folderPaths: string[]) => {
+    const allChecked = folderPaths.every((p) => checked.has(p));
+    setChecked((prev) => {
+      const next = new Set(prev);
+      for (const p of folderPaths) {
+        if (allChecked) next.delete(p);
+        else next.add(p);
+      }
+      return next;
+    });
+  };
+
+  const toggleDirCollapse = (dirId: string) => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirId)) next.delete(dirId);
+      else next.add(dirId);
+      return next;
+    });
+  };
+
+  const renderFileRow = (f: GitChangedFile, paddingLeft: number, showDirPath: boolean) => {
+    const idx = indexByPath.get(f.path) ?? 0;
+    const isHighlighted = selectedPaths.has(f.path);
+    const isPrimary = selectedFile?.path === f.path;
+
+    return (
+      <div
+        key={f.path}
+        className={`tree-row ${isHighlighted || isPrimary ? 'selected' : ''}`}
+        style={{
+          paddingLeft,
+          background: isHighlighted || isPrimary ? 'var(--bg-selected)' : undefined,
+        }}
+        onClick={(e) => handleRowClick(e, f, idx)}
+        onDoubleClick={() => {
+          if (f.status !== 'D') onJumpToSource(toAbsolutePath(f.path));
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setSelectedFile(f);
+          const targets = resolveBatchTargets(f);
+          const menuW = 225;
+          const menuH = 380;
+          const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
+          const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
+          setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y), file: f, targets });
+        }}
+        title={`${f.path} · 支持 Shift/Ctrl+点选批量操作 · 双击跳转源码 · 右键菜单`}
+      >
+        <input
+          type="checkbox"
+          checked={checked.has(f.path)}
+          onChange={() => {}}
+          onClick={(e) => handleCheckboxClick(e, f.path, idx)}
+        />
+        <span
+          className={`git-status-${f.status}`}
+          style={{ width: 14, fontWeight: 700, fontSize: 11, flexShrink: 0 }}
+        >
+          {f.status}
+        </span>
+        <FileCode2 size={13} color="#64748b" style={{ flexShrink: 0 }} />
+        <span className={`tree-label git-status-${f.status}`}>{getFileName(f.path)}</span>
+        {showDirPath && getDirName(f.path) && (
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--text-muted)',
+              marginLeft: 4,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {getDirName(f.path)}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const renderTreeNodes = (nodes: FileTreeNode[], depth: number): React.ReactNode => {
+    return nodes.map((node) => {
+      if (!node.isFolder && node.file) {
+        return renderFileRow(node.file, 10 + depth * 15, false);
+      }
+      const isCollapsed = collapsedDirs.has(node.id);
+      const checkedCount = node.filePaths.filter((p) => checked.has(p)).length;
+      const allChecked = checkedCount === node.filePaths.length && node.filePaths.length > 0;
+      const someChecked = checkedCount > 0 && checkedCount < node.filePaths.length;
+
+      return (
+        <React.Fragment key={node.id}>
+          <div
+            className="tree-row"
+            style={{ paddingLeft: 6 + depth * 15 }}
+            onClick={() => toggleDirCollapse(node.id)}
+            title={`${node.label} (${node.filePaths.length} 个变更文件)`}
+          >
+            <span style={{ width: 14, display: 'inline-flex', flexShrink: 0 }}>
+              {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+            </span>
+            <input
+              type="checkbox"
+              checked={allChecked}
+              ref={(el) => {
+                if (el) el.indeterminate = someChecked;
+              }}
+              onChange={() => {}}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFolderCheck(node.filePaths);
+              }}
+            />
+            {isCollapsed ? (
+              <Folder size={13} color="#ca8a04" style={{ flexShrink: 0 }} />
+            ) : (
+              <FolderOpen size={13} color="#eab308" style={{ flexShrink: 0 }} />
+            )}
+            <span className="tree-label" style={{ fontWeight: 500 }}>
+              {node.label}
+            </span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 4, flexShrink: 0 }}>
+              {node.filePaths.length} files
+            </span>
+          </div>
+          {!isCollapsed && renderTreeNodes(node.children, depth + 1)}
+        </React.Fragment>
+      );
+    });
+  };
+
   return (
     <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
       {/* Left: File checkboxes + Commit box */}
@@ -471,6 +647,14 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
           </label>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+            <button
+              className={`toolbar-btn ${viewMode === 'tree' ? 'active' : ''}`}
+              style={{ height: 22, padding: '0 5px' }}
+              title={viewMode === 'tree' ? '当前：目录树视图（点击切换为平铺列表）' : '当前：平铺列表（点击切换为目录树视图）'}
+              onClick={toggleViewMode}
+            >
+              {viewMode === 'tree' ? <FolderTree size={13} /> : <List size={13} />}
+            </button>
             <button
               className="toolbar-btn"
               style={{ height: 22, padding: '0 5px' }}
@@ -539,64 +723,10 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
             <div className="empty-state" style={{ fontSize: 12 }}>
               工作区干净，暂无未提交改动
             </div>
+          ) : viewMode === 'tree' ? (
+            renderTreeNodes(fileTree, 0)
           ) : (
-            files.map((f, idx) => {
-              const isHighlighted = selectedPaths.has(f.path);
-              const isPrimary = selectedFile?.path === f.path;
-              return (
-                <div
-                  key={f.path}
-                  className={`tree-row ${isHighlighted ? 'selected' : isPrimary ? 'selected' : ''}`}
-                  style={{
-                    paddingLeft: 10,
-                    background: isHighlighted || isPrimary ? 'var(--bg-selected)' : undefined,
-                  }}
-                  onClick={(e) => handleRowClick(e, f, idx)}
-                  onDoubleClick={() => {
-                    if (f.status !== 'D') onJumpToSource(toAbsolutePath(f.path));
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setSelectedFile(f);
-                    const targets = resolveBatchTargets(f);
-                    const menuW = 225;
-                    const menuH = 360;
-                    const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
-                    const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
-                    setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y), file: f, targets });
-                  }}
-                  title={`${f.path} · 支持 Shift/Ctrl+点选批量操作 · 双击跳转源码 · 右键菜单`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked.has(f.path)}
-                    onChange={() => {}}
-                    onClick={(e) => handleCheckboxClick(e, f.path, idx)}
-                  />
-                  <span
-                    className={`git-status-${f.status}`}
-                    style={{ width: 14, fontWeight: 700, fontSize: 11, flexShrink: 0 }}
-                  >
-                    {f.status}
-                  </span>
-                  <FileCode2 size={13} color="#64748b" style={{ flexShrink: 0 }} />
-                  <span className={`tree-label git-status-${f.status}`}>{getFileName(f.path)}</span>
-                  {getDirName(f.path) && (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--text-muted)',
-                        marginLeft: 4,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {getDirName(f.path)}
-                    </span>
-                  )}
-                </div>
-              );
-            })
+            files.map((f) => renderFileRow(f, 10, true))
           )}
         </div>
 

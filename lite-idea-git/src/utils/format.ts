@@ -1,4 +1,4 @@
-import type { GitBranch } from '../types/ipc';
+import type { GitBranch, GitChangedFile } from '../types/ipc';
 
 /**
  * Formats git author timestamp in IntelliJ IDEA style:
@@ -102,4 +102,94 @@ export function getDirName(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/');
   const idx = normalized.lastIndexOf('/');
   return idx >= 0 ? normalized.slice(0, idx) : '';
+}
+
+export interface FileTreeNode {
+  id: string;
+  label: string;
+  isFolder: boolean;
+  file?: GitChangedFile;
+  children: FileTreeNode[];
+  filePaths: string[]; // all descendant file paths for folder-level checkbox & counts
+}
+
+/**
+ * Builds an IntelliJ IDEA-style directory tree from flat GitChangedFile[],
+ * compacting single-child intermediate folders (e.g. src/main/java/com/foo).
+ */
+export function buildCompactFileTree(files: GitChangedFile[]): FileTreeNode[] {
+  const root: FileTreeNode[] = [];
+
+  for (const file of files) {
+    const parts = file.path.replace(/\\/g, '/').split('/').filter(Boolean);
+    let level = root;
+    let acc = '';
+
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      acc = acc ? `${acc}/${seg}` : seg;
+      const isLast = i === parts.length - 1;
+
+      if (isLast) {
+        level.push({
+          id: `file::${file.path}`,
+          label: seg,
+          isFolder: false,
+          file,
+          children: [],
+          filePaths: [file.path],
+        });
+      } else {
+        let folder = level.find((n) => n.isFolder && n.label === seg);
+        if (!folder) {
+          folder = {
+            id: `dir::${acc}`,
+            label: seg,
+            isFolder: true,
+            children: [],
+            filePaths: [],
+          };
+          level.push(folder);
+        }
+        level = folder.children;
+      }
+    }
+  }
+
+  function compactAndSort(nodes: FileTreeNode[]): FileTreeNode[] {
+    const compacted = nodes.map((node) => {
+      if (!node.isFolder) return node;
+      let cur = node;
+      cur.children = compactAndSort(cur.children);
+
+      // Compact middle directories that contain only a single subfolder
+      while (cur.children.length === 1 && cur.children[0].isFolder) {
+        const onlyChild = cur.children[0];
+        cur = {
+          id: onlyChild.id,
+          label: `${cur.label}/${onlyChild.label}`,
+          isFolder: true,
+          children: onlyChild.children,
+          filePaths: [],
+        };
+      }
+
+      // Collect all descendant file paths
+      const allPaths: string[] = [];
+      for (const ch of cur.children) {
+        allPaths.push(...ch.filePaths);
+      }
+      cur.filePaths = allPaths;
+      return cur;
+    });
+
+    compacted.sort((a, b) => {
+      if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+      return a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+    });
+
+    return compacted;
+  }
+
+  return compactAndSort(root);
 }

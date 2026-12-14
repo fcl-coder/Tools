@@ -185,6 +185,11 @@ export async function getBranches(repoPath: string): Promise<{
       currentBranch = shortName;
     }
 
+    const aheadMatch = track ? track.match(/ahead\s+(\d+)/i) : null;
+    const behindMatch = track ? track.match(/behind\s+(\d+)/i) : null;
+    const ahead = aheadMatch ? parseInt(aheadMatch[1], 10) : 0;
+    const behind = behindMatch ? parseInt(behindMatch[1], 10) : 0;
+
     branches.push({
       name: displayName,
       fullName: shortName,
@@ -194,6 +199,8 @@ export async function getBranches(repoPath: string): Promise<{
       hash: hash || '',
       upstream: upstream || undefined,
       track: track || undefined,
+      ahead,
+      behind,
     });
   }
 
@@ -620,6 +627,41 @@ export async function resetToCommit(repoPath: string, hash: string, mode: 'soft'
 export async function fetchRepo(repoPath: string) {
   const res = await runGit(repoPath, ['fetch', '--all', '--prune']);
   return res.exitCode === 0 ? { ok: true } : { ok: false, error: res.stderr || res.stdout };
+}
+
+const lastBgFetch = new Map<string, number>();
+const BG_FETCH_COOLDOWN_MS = 180_000; // 3 minutes per repo
+
+export function backgroundFetchRepo(repoPath: string): Promise<{ fetched: boolean; changed: boolean }> {
+  const key = repoPath.toLowerCase();
+  const now = Date.now();
+  if (now - (lastBgFetch.get(key) || 0) < BG_FETCH_COOLDOWN_MS) {
+    return Promise.resolve({ fetched: false, changed: false });
+  }
+  lastBgFetch.set(key, now);
+
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-c', 'core.quotepath=false', 'fetch', '--all', '--prune'],
+      {
+        cwd: repoPath,
+        windowsHide: true,
+        timeout: 12000,
+        encoding: 'utf8',
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          resolve({ fetched: false, changed: false });
+          return;
+        }
+        // git fetch prints updated refs to stderr when anything changed
+        const changed = Boolean((stdout + stderr).trim());
+        resolve({ fetched: true, changed });
+      }
+    );
+  });
 }
 
 export async function pullRepo(repoPath: string) {
