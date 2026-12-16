@@ -1,0 +1,7 @@
+node_modules/
+.test-cache/
+.ocr-test.b64
+.small-test.png
+*.log
+.DS_Store
+Thumbs.db

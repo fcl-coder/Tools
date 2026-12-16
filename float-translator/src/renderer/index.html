@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>浮窗翻译</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="window-shell">
+    <!-- Draggable Title Bar -->
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <span class="app-badge">译</span>
+        <button id="directionBtn" class="pill-btn" title="点击切换翻译方向（自动 / 中→英 / 英→中）">
+          自动中⇄英
+        </button>
+      </div>
+      <div class="titlebar-right">
+        <button id="ocrBtn" class="icon-btn" title="截图 OCR 翻译 (Alt+X)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+        </button>
+        <button id="pinBtn" class="icon-btn active" title="始终置顶">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"/>
+          </svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" title="引擎与窗口设置">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button id="hideBtn" class="icon-btn" title="隐藏到托盘 (Esc)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Translation Workspace -->
+    <main class="workspace">
+      <section class="pane input-pane">
+        <div class="pane-header">
+          <span id="sourceLabel" class="lang-tag">原文</span>
+          <div class="pane-actions">
+            <span id="charCount" class="muted-text">0</span>
+            <button id="clearBtn" class="text-btn" title="清空">清空</button>
+          </div>
+        </div>
+        <textarea
+          id="sourceInput"
+          placeholder="输入中文自动译成英文，输入英文自动译成中文..."
+          spellcheck="false"
+          autofocus
+        ></textarea>
+      </section>
+
+      <div class="divider"></div>
+
+      <section class="pane output-pane">
+        <div class="pane-header">
+          <span id="targetLabel" class="lang-tag accent">译文</span>
+          <div class="pane-actions">
+            <span id="loadingDot" class="loading-dot hidden"></span>
+            <button id="swapBtn" class="text-btn" title="将译文填入输入框反向翻译">反向校验</button>
+            <button id="copyBtn" class="text-btn primary" title="复制译文">复制</button>
+          </div>
+        </div>
+        <div id="outputText" class="output-area" data-placeholder="实时译文将显示在这里..."></div>
+      </section>
+    </main>
+
+    <!-- Footer Status Bar -->
+    <footer class="statusbar">
+      <span id="engineBadge" class="engine-badge">离线优先</span>
+      <span class="shortcut-hint">Alt+T 呼出 · Alt+D 划词 · Alt+X 截图OCR</span>
+    </footer>
+
+    <!-- Settings Overlay Drawer -->
+    <aside id="settingsPanel" class="settings-panel hidden">
+      <div class="settings-header">
+        <span>引擎与悬浮窗设置</span>
+        <button id="closeSettingsBtn" class="icon-btn" title="关闭设置">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <div class="field-group">
+          <label for="engineModeSelect">翻译引擎模式</label>
+          <select id="engineModeSelect">
+            <option value="offline-first">离线优先（未预热时自动用免费接口兜底）</option>
+            <option value="offline-only">仅本地离线（完全断网可用）</option>
+            <option value="free-api">免费在线接口（Google / MyMemory）</option>
+            <option value="llm">自定义大模型 API（DeepSeek / Gemini / Ollama）</option>
+          </select>
+        </div>
+
+        <div class="offline-box">
+          <div class="offline-box-top">
+            <span class="offline-title">本地离线模型 (Opus-MT 中英双向)</span>
+            <button id="preloadBtn" class="action-btn">下载 / 预热离线模型</button>
+          </div>
+          <div id="offlineStatusText" class="offline-status">
+            首次需联网下载约 120MB 模型到本地缓存，之后永久离线可用。
+          </div>
+          <div id="offlineProgressWrap" class="progress-wrap hidden">
+            <div id="offlineProgressBar" class="progress-bar"></div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="useHfMirrorCheck" checked />
+            <span>使用国内加速镜像 (hf-mirror.com)</span>
+          </label>
+        </div>
+
+        <div id="llmConfigBox" class="llm-box hidden">
+          <div class="field-group">
+            <label for="llmBaseUrl">API Base URL (OpenAI 兼容)</label>
+            <input id="llmBaseUrl" type="text" placeholder="https://api.deepseek.com/v1 或 http://localhost:11434/v1" />
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="llmModel">模型名称</label>
+              <input id="llmModel" type="text" placeholder="deepseek-chat" />
+            </div>
+            <div class="field-group">
+              <label for="llmTone">翻译风格</label>
+              <select id="llmTone">
+                <option value="自然流畅">自然流畅</option>
+                <option value="正式商务">正式商务</option>
+                <option value="技术文档">技术文档</option>
+                <option value="口语地道">口语地道</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="llmApiKey">API Key (本地 Ollama 可留空)</label>
+            <input id="llmApiKey" type="password" placeholder="sk-..." />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="checkbox-row">
+            <input type="checkbox" id="dimOnBlurCheck" checked />
+            <span>窗口失去焦点时自动半透明，减少遮挡</span>
+          </label>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

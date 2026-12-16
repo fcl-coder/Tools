@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>截图 OCR</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      cursor: crosshair;
+      background: #000;
+      font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    }
+    #bgCanvas, #maskCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    #tip {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 17, 25, 0.88);
+      color: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      pointer-events: none;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    }
+    #sizeBadge {
+      position: fixed;
+      display: none;
+      background: rgba(99, 102, 241, 0.95);
+      color: #fff;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bgCanvas"></canvas>
+  <canvas id="maskCanvas"></canvas>
+  <div id="tip">拖动鼠标框选要识别翻译的文字区域 · Esc 或右键取消</div>
+  <div id="sizeBadge"></div>
+
+  <script>
+    const bgCanvas = document.getElementById('bgCanvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    const maskCanvas = document.getElementById('maskCanvas');
+    const maskCtx = maskCanvas.getContext('2d');
+    const sizeBadge = document.getElementById('sizeBadge');
+
+    let sourceImg = null;
+    let isDragging = false;
+    let startX = 0, startY = 0, curX = 0, curY = 0;
+
+    function drawMask(rect) {
+      const w = maskCanvas.width;
+      const h = maskCanvas.height;
+      maskCtx.clearRect(0, 0, w, h);
+      maskCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      maskCtx.fillRect(0, 0, w, h);
+
+      if (rect && rect.w > 2 && rect.h > 2) {
+        maskCtx.clearRect(rect.x, rect.y, rect.w, rect.h);
+        maskCtx.strokeStyle = '#7c83ff';
+        maskCtx.lineWidth = 2;
+        maskCtx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
+      }
+    }
+
+    function getRect() {
+      const x = Math.min(startX, curX);
+      const y = Math.min(startY, curY);
+      const w = Math.abs(curX - startX);
+      const h = Math.abs(curY - startY);
+      return { x, y, w, h };
+    }
+
+    window.captureAPI.onInitCapture(({ dataUrl }) => {
+      const img = new Image();
+      img.onload = () => {
+        sourceImg = img;
+        bgCanvas.width = window.innerWidth;
+        bgCanvas.height = window.innerHeight;
+        maskCanvas.width = window.innerWidth;
+        maskCanvas.height = window.innerHeight;
+        bgCtx.drawImage(img, 0, 0, bgCanvas.width, bgCanvas.height);
+        drawMask(null);
+      };
+      img.src = dataUrl;
+    });
+
+    maskCanvas.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        window.captureAPI.cancelCapture();
+        return;
+      }
+      if (e.button !== 0 || !sourceImg) return;
+      isDragging = true;
+      startX = curX = e.clientX;
+      startY = curY = e.clientY;
+      drawMask(null);
+    });
+
+    maskCanvas.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      curX = e.clientX;
+      curY = e.clientY;
+      const rect = getRect();
+      drawMask(rect);
+      sizeBadge.style.display = 'block';
+      sizeBadge.textContent = `${Math.round(rect.w)} × ${Math.round(rect.h)}`;
+      sizeBadge.style.left = `${Math.min(rect.x, window.innerWidth - 90)}px`;
+      sizeBadge.style.top = `${Math.max(8, rect.y - 24)}px`;
+    });
+
+    maskCanvas.addEventListener('mouseup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      sizeBadge.style.display = 'none';
+      const rect = getRect();
+      if (rect.w < 10 || rect.h < 10 || !sourceImg) {
+        drawMask(null);
+        return;
+      }
+
+      // Crop from original full-resolution screenshot with subtle padding & small-text upscaling
+      const scaleX = sourceImg.naturalWidth / window.innerWidth;
+      const scaleY = sourceImg.naturalHeight / window.innerHeight;
+      const sx = Math.max(0, Math.round(rect.x * scaleX));
+      const sy = Math.max(0, Math.round(rect.y * scaleY));
+      const sw = Math.max(1, Math.round(rect.w * scaleX));
+      const sh = Math.max(1, Math.round(rect.h * scaleY));
+
+      // Upscale small single-line crops (e.g., 12-14px web text) and add edge-matched padding
+      const upscale = sh < 64 ? 2 : 1;
+      const pad = 16;
+
+      // Sample top-left pixel of the crop to match light/dark theme background cleanly
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = 1;
+      sampleCanvas.height = 1;
+      const sampleCtx = sampleCanvas.getContext('2d');
+      sampleCtx.drawImage(sourceImg, sx, sy, 1, 1, 0, 0, 1, 1);
+      const px = sampleCtx.getImageData(0, 0, 1, 1).data;
+
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = sw * upscale + pad * 2;
+      cropCanvas.height = sh * upscale + pad * 2;
+      const cropCtx = cropCanvas.getContext('2d');
+      cropCtx.fillStyle = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+      cropCtx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+      cropCtx.imageSmoothingEnabled = true;
+      cropCtx.imageSmoothingQuality = 'high';
+      cropCtx.drawImage(sourceImg, sx, sy, sw, sh, pad, pad, sw * upscale, sh * upscale);
+
+      window.captureAPI.submitCrop(cropCanvas.toDataURL('image/png'));
+    });
+
+    window.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      window.captureAPI.cancelCapture();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        window.captureAPI.cancelCapture();
+      }
+    });
+  </script>
+</body>
+</html>

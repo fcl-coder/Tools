@@ -1,0 +1,16 @@
+{
+  "name": "float-translator",
+  "version": "1.0.0",
+  "description": "Lightweight resizable floating window for real-time Chinese-English translation (Offline + Free API + LLM)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@gutenye/ocr-node": "^1.4.9",
+    "@huggingface/transformers": "^3.4.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
