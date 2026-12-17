@@ -35,6 +35,7 @@ interface ProjectTreeProps {
   customOrder: string[];
   activeRepoPath: string | null;
   activeFilePath: string | null;
+  revealTarget?: { path: string; nonce: number } | null;
   onSelectFile: (filePath: string) => void;
   onSelectRepo: (repoPath: string) => void;
   onShowFileHistory: (filePath: string) => void;
@@ -146,6 +147,7 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
   customOrder,
   activeRepoPath,
   activeFilePath,
+  revealTarget,
   onSelectFile,
   onSelectRepo,
   onShowFileHistory,
@@ -267,13 +269,15 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
         return next;
       });
 
-      // Wait for DOM to render expanded children, then scroll the file row into view
+      // Wait for DOM to render expanded children, then scroll the file row (or its parent dir if deleted) into view
       setTimeout(() => {
-        const el = rowRefs.current.get(filePath.toLowerCase());
+        const el =
+          rowRefs.current.get(filePath.toLowerCase()) ||
+          rowRefs.current.get(parentDir.toLowerCase());
         if (el) {
           el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
-      }, 60);
+      }, 80);
     },
     [rootPath, loadDir]
   );
@@ -283,6 +287,19 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
     if (!activeFilePath || searchQuery.trim()) return;
     revealFileInTree(activeFilePath);
   }, [activeFilePath, searchQuery, revealFileInTree]);
+
+  // Also auto-locate when explicitly requested (e.g. clicking a changed file in Git Log)
+  useEffect(() => {
+    if (!revealTarget?.path) return;
+    setSearchQuery('');
+    setSearchResults(null);
+    setFocusedEntry({
+      name: revealTarget.path.split(/[\\/]/).pop() || revealTarget.path,
+      path: revealTarget.path,
+      isDirectory: false,
+    });
+    revealFileInTree(revealTarget.path);
+  }, [revealTarget, revealFileInTree]);
 
   const revealDirInTree = async (targetDir: string) => {
     if (!rootPath) return;
@@ -581,7 +598,12 @@ export const ProjectTree: React.FC<ProjectTreeProps> = ({
     return entries.map((entry) => {
         const isExp = expanded.has(entry.path);
         const repoInfo = repoByPath.get(entry.path.toLowerCase());
-        const isSelectedFile = !entry.isDirectory && activeFilePath === entry.path;
+        const isSelectedFile =
+          !entry.isDirectory &&
+          (activeFilePath === entry.path ||
+            (revealTarget?.path &&
+              focusedEntry?.path?.toLowerCase() === entry.path.toLowerCase() &&
+              revealTarget.path.toLowerCase() === entry.path.toLowerCase()));
         const isFocusedDir = entry.isDirectory && focusedEntry?.path === entry.path;
         const isSelectedRepo = entry.isDirectory && repoInfo && activeRepoPath === repoInfo.path;
         const isTop = depth === 0;

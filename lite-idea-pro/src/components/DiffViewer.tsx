@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Columns, Rows3, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Columns, Pencil, Rows3, Save, X } from 'lucide-react';
 
 interface DiffViewerProps {
   title?: string;
   diffText: string;
   loading?: boolean;
+  editableFilePath?: string | null;
+  onFileSaved?: (filePath: string) => void;
   onClose?: () => void;
 }
 
@@ -125,14 +127,65 @@ function buildSideBySide(lines: ParsedDiffLine[]): SideBySideRow[] {
   return rows;
 }
 
-export const DiffViewer: React.FC<DiffViewerProps> = ({ title, diffText, loading, onClose }) => {
+export const DiffViewer: React.FC<DiffViewerProps> = ({
+  title,
+  diffText,
+  loading,
+  editableFilePath,
+  onFileSaved,
+  onClose,
+}) => {
   const [mode, setMode] = useState<'unified' | 'split'>(() => {
     const saved = localStorage.getItem(DIFF_MODE_KEY);
     return saved === 'split' ? 'split' : 'unified';
   });
+  const [editingRight, setEditingRight] = useState(false);
+  const [editContent, setEditContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Reset edit mode when switching to a different file
+  useEffect(() => {
+    setEditingRight(false);
+    setEditContent('');
+    setSavedContent('');
+  }, [editableFilePath]);
+
+  const enterEditRight = async () => {
+    if (!editableFilePath) return;
+    setLoadingEdit(true);
+    try {
+      const res = await window.api.readFile(editableFilePath);
+      if (!res.isBinary && !res.tooLarge) {
+        setEditContent(res.content);
+        setSavedContent(res.content);
+        setEditingRight(true);
+      }
+    } finally {
+      setLoadingEdit(false);
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editableFilePath || saving) return;
+    setSaving(true);
+    try {
+      const res = await window.api.writeFile(editableFilePath, editContent);
+      if (res.ok) {
+        setSavedContent(editContent);
+        onFileSaved?.(editableFilePath);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const isDirty = editingRight && editContent !== savedContent;
 
   const switchMode = (next: 'unified' | 'split') => {
     setMode(next);
+    setEditingRight(false);
     localStorage.setItem(DIFF_MODE_KEY, next);
   };
 
@@ -150,8 +203,32 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ title, diffText, loading
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          {editableFilePath && (
+            <>
+              {editingRight ? (
+                <button
+                  className={`toolbar-btn ${isDirty ? 'primary' : 'outlined'}`}
+                  style={{ height: 21, padding: '0 7px', fontSize: 11 }}
+                  disabled={!isDirty || saving}
+                  onClick={handleSaveEdit}
+                  title="保存右侧修改 (Ctrl+S)"
+                >
+                  <Save size={11} /> {saving ? '保存中...' : '保存'}
+                </button>
+              ) : null}
+              <button
+                className={`toolbar-btn ${editingRight ? 'active' : 'outlined'}`}
+                style={{ height: 21, padding: '0 6px', fontSize: 11 }}
+                disabled={loadingEdit}
+                onClick={() => (editingRight ? setEditingRight(false) : enterEditRight())}
+                title="在右侧直接编辑文件（Ctrl+S 保存并刷新对比）"
+              >
+                <Pencil size={11} /> {editingRight ? '退出编辑' : '编辑右侧'}
+              </button>
+            </>
+          )}
           <button
-            className={`toolbar-btn ${mode === 'unified' ? 'active' : ''}`}
+            className={`toolbar-btn ${!editingRight && mode === 'unified' ? 'active' : ''}`}
             style={{ height: 21, padding: '0 6px', fontSize: 11 }}
             onClick={() => switchMode('unified')}
             title="单栏 Unified Diff"
@@ -159,7 +236,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ title, diffText, loading
             <Rows3 size={12} /> 单栏
           </button>
           <button
-            className={`toolbar-btn ${mode === 'split' ? 'active' : ''}`}
+            className={`toolbar-btn ${!editingRight && mode === 'split' ? 'active' : ''}`}
             style={{ height: 21, padding: '0 6px', fontSize: 11 }}
             onClick={() => switchMode('split')}
             title="左右对照 Side-by-Side Diff"
@@ -174,7 +251,55 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ title, diffText, loading
         </div>
       </div>
 
-      {loading ? (
+      {editingRight ? (
+        <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+          {/* Left: Unified diff reference */}
+          <div
+            className="diff-scroll"
+            style={{
+              width: '48%',
+              borderRight: '1px solid var(--border-color)',
+            }}
+          >
+            {lines.map((l, idx) => (
+              <div key={idx} className={`diff-line ${l.type}`}>
+                <span className="diff-gutter">{l.oldNo}</span>
+                <span className="diff-gutter">{l.newNo}</span>
+                <span className="diff-code">{l.text}</span>
+              </div>
+            ))}
+          </div>
+          {/* Right: Live editable working file */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <textarea
+              value={editContent}
+              spellCheck={false}
+              onChange={(e) => setEditContent(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                  e.preventDefault();
+                  handleSaveEdit();
+                }
+              }}
+              style={{
+                flex: 1,
+                width: '100%',
+                border: 'none',
+                outline: 'none',
+                padding: '8px 12px',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+                lineHeight: 1.5,
+                resize: 'none',
+                whiteSpace: 'pre',
+                overflow: 'auto',
+              }}
+            />
+          </div>
+        </div>
+      ) : loading ? (
         <div className="empty-state" style={{ fontSize: 12 }}>
           加载 Diff 中...
         </div>
@@ -234,6 +359,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ title, diffText, loading
                     minWidth: 0,
                     background: r.type === 'empty' ? 'var(--diff-empty-bg)' : undefined,
                   }}
+                  onDoubleClick={() => {
+                    if (editableFilePath) enterEditRight();
+                  }}
+                  title={editableFilePath ? '双击可直接进入右侧编辑模式' : undefined}
                 >
                   <span className="diff-gutter">{r.no}</span>
                   <span

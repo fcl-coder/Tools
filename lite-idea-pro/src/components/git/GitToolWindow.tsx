@@ -21,8 +21,10 @@ interface GitToolWindowProps {
   maximized: boolean;
   onToggleMaximize: () => void;
   onRefresh: () => void;
-  onOpenDiff: (title: string, diffText: string) => void;
+  onOpenDiff: (title: string, diffText: string, fullFilePath?: string) => void;
   onJumpToSource: (fullPath: string) => void;
+  onPreviewSource?: (fullPath: string) => void;
+  onDiffFileSaved?: (fullPath: string) => void;
   onShowFileHistory: (fullPath: string) => void;
   onRepoMutated: () => void;
   onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
@@ -43,6 +45,8 @@ export const GitToolWindow: React.FC<GitToolWindowProps> = ({
   onRefresh,
   onOpenDiff,
   onJumpToSource,
+  onPreviewSource,
+  onDiffFileSaved,
   onShowFileHistory,
   onRepoMutated,
   onNotify,
@@ -172,6 +176,8 @@ export const GitToolWindow: React.FC<GitToolWindowProps> = ({
               refreshToken={refreshToken}
               onOpenDiff={onOpenDiff}
               onJumpToSource={onJumpToSource}
+              onPreviewSource={onPreviewSource}
+              onDiffFileSaved={onDiffFileSaved}
               onShowFileHistory={onShowFileHistory}
               onRepoMutated={onRepoMutated}
               onNotify={onNotify}

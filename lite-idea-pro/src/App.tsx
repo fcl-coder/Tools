@@ -121,6 +121,7 @@ export const App: React.FC = () => {
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const [jumpTarget, setJumpTarget] = useState<{ path: string; line: number; nonce: number } | null>(null);
+  const [revealTarget, setRevealTarget] = useState<{ path: string; nonce: number } | null>(null);
   const [findModalOpen, setFindModalOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
@@ -738,6 +739,7 @@ export const App: React.FC = () => {
                   customOrder={customOrder}
                   activeRepoPath={activeRepoPath}
                   activeFilePath={activeFilePath}
+                  revealTarget={revealTarget}
                   onSelectFile={handleSelectFile}
                   onSelectRepo={(rp) => setActiveRepoPath(rp)}
                   onShowFileHistory={handleShowFileHistory}
@@ -794,13 +796,24 @@ export const App: React.FC = () => {
             maximized={gitMaximized}
             onToggleMaximize={() => setGitMaximized((m) => !m)}
             onRefresh={handleRefreshAll}
-            onOpenDiff={(title, diffText) => {
+            onOpenDiff={(title, diffText, fullFilePath) => {
               setDiffModal({ title, diffText });
+              if (fullFilePath) {
+                setRevealTarget({ path: fullFilePath, nonce: Date.now() });
+              }
               if (gitMaximized) setGitMaximized(false);
             }}
             onJumpToSource={(fullPath) => {
               handleSelectFile(fullPath);
               if (gitMaximized) setGitMaximized(false);
+            }}
+            onPreviewSource={(fullPath) => {
+              handleSelectFile(fullPath);
+            }}
+            onDiffFileSaved={(fullPath) => {
+              if (tabs.some((t) => t.path === fullPath)) {
+                handleReloadFile(fullPath);
+              }
             }}
             onShowFileHistory={handleShowFileHistory}
             onRepoMutated={handleRefreshAll}

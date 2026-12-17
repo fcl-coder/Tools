@@ -37,6 +37,8 @@ interface GitLocalChangesViewProps {
   refreshToken: number;
   onOpenDiff: (title: string, diffText: string) => void;
   onJumpToSource: (fullPath: string) => void;
+  onPreviewSource?: (fullPath: string) => void;
+  onDiffFileSaved?: (fullPath: string) => void;
   onShowFileHistory: (fullPath: string) => void;
   onRepoMutated: () => void;
   onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
@@ -48,6 +50,8 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
   refreshToken,
   onOpenDiff,
   onJumpToSource,
+  onPreviewSource,
+  onDiffFileSaved,
   onShowFileHistory,
   onRepoMutated,
   onNotify,
@@ -173,6 +177,9 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
 
   const handleRowClick = (e: React.MouseEvent, file: GitChangedFile, index: number) => {
     setSelectedFile(file);
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && file.status !== 'D') {
+      onPreviewSource?.(toAbsolutePath(file.path));
+    }
 
     if (e.shiftKey && anchorIndexRef.current !== null) {
       const start = Math.min(anchorIndexRef.current, index);
@@ -873,11 +880,17 @@ export const GitLocalChangesView: React.FC<GitLocalChangesViewProps> = ({
 
       <div className="resizer-v" onMouseDown={startLeftResize} />
 
-      {/* Right: Live Diff */}
+      {/* Right: Live Diff (editable right side!) */}
       <DiffViewer
         title={selectedFile ? `${selectedFile.path} (${selectedFile.status})` : '选择左侧文件查看差异'}
         diffText={diffText}
         loading={loadingDiff}
+        editableFilePath={selectedFile && selectedFile.status !== 'D' ? toAbsolutePath(selectedFile.path) : null}
+        onFileSaved={(savedPath) => {
+          onNotify('文件已保存并刷新对比', 'success');
+          onDiffFileSaved?.(savedPath);
+          onRepoMutated();
+        }}
       />
 
       {/* IDEA-style Local Changes Context Menu */}

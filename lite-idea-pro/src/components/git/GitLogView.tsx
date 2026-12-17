@@ -38,7 +38,7 @@ interface GitLogViewProps {
   repoPath: string;
   refreshToken: number;
   externalPathFilter?: { path: string; nonce: number } | null;
-  onOpenDiff: (title: string, diffText: string) => void;
+  onOpenDiff: (title: string, diffText: string, fullFilePath?: string) => void;
   onRepoMutated: () => void;
   onNotify: (msg: string, type?: 'info' | 'success' | 'error', action?: { label: string; onClick: () => void }) => void;
   onLogTitleChange?: (title: string) => void;
@@ -553,7 +553,9 @@ export const GitLogView: React.FC<GitLogViewProps> = ({
       file.path,
       file.oldPath
     );
-    onOpenDiff(`${file.path} (${selectedCommit.shortHash})`, diff);
+    const sep = repoPath.includes('\\') ? '\\' : '/';
+    const fullPath = `${repoPath.replace(/[\\/]+$/, '')}${sep}${file.path.replace(/\//g, sep)}`;
+    onOpenDiff(`${file.path} (${selectedCommit.shortHash})`, diff, fullPath);
   };
 
   const renderBranchNodes = (nodes: BranchTreeNode[], depth: number): React.ReactNode => {
